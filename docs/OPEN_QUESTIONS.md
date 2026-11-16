@@ -1,0 +1,60 @@
+# OPEN_QUESTIONS — Pharmacy Inventory Intelligence System
+
+> **STATUS POLICY.** Every question and decision below is **PROVISIONAL (not reviewed)** unless it
+> appears in `docs/adr/` as *Accepted*. The "My default" values are working placeholders used so
+> design can proceed; they are **not approved**. Nothing here may be treated as permanently decided
+> until the owner explicitly reviews it. Reviewed items move to an ADR with the review date.
+
+Priority: **B** = blocks a phase, **S** = should answer soon, **D** = has a safe default.
+Answer inline; I will not decide these silently. "Default" is what I'd use if you say "go with your default".
+
+| # | Pri | Question | Why it matters | My default |
+|---|---|---|---|---|
+| Q1 | B | Is the target prototype audience internal demo, investor demo, or pilot with a real chain? | Drives polish vs. rigor | Internal demo |
+| Q2 | B | Are the proposed roles (Chain Admin, Purchasing Manager, Branch Manager, Pharmacist, Analyst) right? Who can approve alternatives? | RBAC design, P4/P6 | Pharmacist only |
+| Q3 | S | Can a user belong to more than one chain (e.g. consultants)? | Auth/tenancy model | No, one chain per user |
+| Q4 | B | Product catalog: separate per chain, or shared global catalog with chain-specific overrides? Are active ingredients a global reference table? | Schema, matching, isolation | Per-chain products, global ingredient reference |
+| Q5 | B | What counts as "stale" inventory data (hours/days)? Does it differ per branch/product? | Core rule: stale ≠ confirmed | 24h fresh, >72h stale, none ⇒ unknown (configurable) |
+| Q6 | B | What are the approved alternative-matching criteria? (same ingredient + strength + form + route? allow different strength/pack? combination drugs? biologics/controlled drugs excluded?) Who signs off pharmaceutically? | Patient-safety-related logic, P6 | Same ingredient set + strength + form + route; everything else excluded |
+| Q7 | S | Risk thresholds: days of cover for `watch/at_risk/critical`; target cover days; safety stock? | Forecast outputs, alerts | watch <14, at_risk <7, critical <3 days; target 30 days (configurable) |
+| Q8 | S | Forecast baseline: is a simple moving average over N days acceptable for MVP? Preferred window (e.g. 28 days)? Account for seasonality now? | P5 scope | Moving average, 28 days, no seasonality |
+| Q9 | D | Expected scale for the prototype (chains, branches, products, transactions)? | Indexing, synthetic volume | 3 chains, 10–30 branches each, ~2,000 products, 6 months of daily transactions |
+| Q10 | D | UI language(s): English only, or Arabic/RTL needed from the start? | Frontend i18n cost | English only first; keep strings externalized |
+| Q11 | S | Confirm roadmap order: UI prototype (P3) before DB/multi-tenancy (P4) as written? | Rework risk | Keep order, with stable API contract |
+| Q12 | S | Is the transaction-based consumption (sales only) the right demand signal, or also transfers/returns? | Forecast accuracy | Sales only (net of returns) |
+| Q13 | D | Units: one sellable unit per product in MVP (no strip/box conversion)? | Data model simplicity | Yes |
+| Q14 | D | Does the system suggest reorder quantities only, or should it generate draft purchase requests? | Scope | Suggestions only |
+| Q15 | S | Inter-branch transfer suggestions (move stock from a surplus branch)? | Scope | Out of MVP |
+| Q16 | D | Regulatory/compliance constraints (pharmacy rules, data protection) that apply even to the prototype? | Disclaimers, design | None for synthetic data; add disclaimer "decision support, not clinical advice" |
+
+## Architectural decisions awaiting approval (all PROVISIONAL)
+
+| ID | Decision | Recommendation (Provisional) | Trade-off |
+|---|---|---|---|
+| D1 | Multi-tenancy model | Shared schema + `chain_id` on every row | Simple and cheap; isolation relies on discipline + tests + RLS |
+| D2 | PostgreSQL Row-Level Security | Add as defense in depth (P4 or P8) | Extra safety; slightly more setup/debugging complexity |
+| D3 | Auth transport | httpOnly cookie (session or JWT in cookie) | Safer for browser than localStorage tokens; needs CSRF handling |
+| D4 | Supabase usage | Managed PostgreSQL only; Django owns users/roles | One authz system; forgoes Supabase Auth/realtime niceties |
+| D5 | Background processing | Management command/scheduler first; worker later if needed | Less infrastructure now; recomputation is batch-style |
+| D6 | Snapshot storage | Store snapshots (with `as_of`) plus ledger | Preserves staleness information; slight redundancy |
+
+## Assumptions made (not confirmed)
+- No FastAPI/other comparison: the stack is fixed as given (Django REST Framework, PostgreSQL, Next.js + TypeScript).
+- Single backend deployable (modular monolith); no microservices or multi-agent components.
+- Synthetic data only; no real patient or prescription data.
+- External pharmacy APIs do not exist; data comes from generator now, files/DB adapters later.
+- Business-rule values above (thresholds, windows) are placeholders, always configurable, never hard-coded.
+
+## Information I'd like from you (if available)
+- Real examples (even anonymized/column-only) of how a pharmacy chain exports stock and sales.
+- A pharmacist's view on safe substitution rules.
+- Typical lead times and reorder cadence.
+
+## Added during P1 review (all PROVISIONAL / OPEN)
+
+| # | Question | Status |
+|---|---|---|
+| Q17 | **User ↔ chain relationship.** Should `accounts.User` carry a `chain` foreign key, and should it be nullable (e.g. platform admins)? Alternative: no FK on User, tenancy only via `Membership`. | **OPEN — not decided.** Do not implement until reviewed. |
+| Q18 | Email uniqueness: case-insensitive unique (`LOWER(email)`) globally, or unique per chain? | **OPEN** (global CI-unique is the working proposal) |
+| Q19 | Environment isolation: how are dev / test / production databases separated (separate Supabase projects vs local Postgres for dev/test)? | **OPEN** — tests must never run against production |
+| Q20 | Should the local-development credential in `docker-compose.yml`/CI be replaced by an environment-variable reference? | **OPEN** (compose intentionally left unchanged for now) |

@@ -1,0 +1,83 @@
+# IMPLEMENTATION_ROADMAP — Pharmacy Inventory Intelligence System
+
+Status: DRAFT — PROVISIONAL. Unreviewed assumptions are not approved decisions (see OPEN_QUESTIONS.md). Phases are small and independently verifiable. No phase starts before the previous acceptance criteria pass and the user approves.
+
+Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy (P4). This works only if P3 runs on generator output / fixtures through the API contract; the risk is rework when real tenancy lands. Mitigation: P3 uses the same API shapes and the same RBAC *interface* (stubbed). Confirm order in OPEN_QUESTIONS (Q11).
+
+---
+
+## P0 — Requirements & Scope Validation
+- **Objective:** Agree on scope, roles, rules, thresholds.
+- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (each stays PROVISIONAL/OPEN until explicitly reviewed; D6 = snapshot storage, currently OPEN).
+- **Dependencies:** None.
+- **Acceptance:** Every blocking question in OPEN_QUESTIONS has an answer or an explicit default; scope "out of scope" list signed off.
+- **Risks:** Unanswered domain rules (alternative criteria, thresholds) → guessed logic. Mitigation: label defaults as configurable.
+
+## P1 — Domain Model & Architecture
+- **Objective:** Freeze the domain vocabulary, module boundaries, and project skeleton plan.
+- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for D1–D6 (planned for Step 5, not yet written; D6 snapshot storage is still OPEN); repo structure + CI/test conventions (docs, then a minimal skeleton).
+- **Dependencies:** P0.
+- **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
+- **Risks:** Over-design. Mitigation: only entities needed by P2–P7.
+
+## P2 — Synthetic Data Generator
+- **Objective:** Reproducible realistic data with deliberate quality problems.
+- **Deliverables:** Generator (seeded) producing chains, branches, products, ingredients, suppliers, snapshots, transactions; defect injector; data-quality report; golden fixtures.
+- **Dependencies:** P1.
+- **Acceptance:** Same seed ⇒ identical output; each defect type from DATABASE_DESIGN §5 is present at configured rates; ≥2 chains generated; report counts defects; unit tests pass.
+- **Risks:** Unrealistic demand patterns hide forecasting issues → include seasonality, trends, and stockouts; document generator assumptions as synthetic only.
+
+## P3 — Basic UI Prototype
+- **Objective:** Make the idea tangible and validate screens early.
+- **Deliverables:** Next.js (TypeScript) app: login (stub), branch/product list, stock view with freshness badges, empty/error states; API client types from OpenAPI.
+- **Dependencies:** P2 (data), API contract from P1.
+- **Acceptance:** Stale/unknown data is visibly distinguished from fresh; no business logic in UI; basic Playwright smoke test passes.
+- **Risks:** UI built on fake auth/tenancy → rework in P4. Mitigation: keep API contract and permission shape stable.
+
+## P4 — Database & Multi-tenancy
+- **Objective:** Real PostgreSQL schema, tenant isolation, auth, RBAC.
+- **Deliverables:** Migrations, tenant-scoped managers, auth + roles, (optional) RLS, Docker Compose (Postgres), seed loader.
+- **Dependencies:** P1, P2.
+- **Acceptance:** **Cross-tenant leakage test suite passes for every endpoint**; each role's allowed/denied actions tested; unscoped queries only in an allow-listed place.
+- **Risks:** Tenant leakage via ORM bypass, raw SQL, admin, or background jobs. Mitigation: lint/grep rule, tests, RLS as second layer.
+
+## P5 — Stock Forecasting
+- **Objective:** Detect stock-out risk and estimate coverage and reorder qty.
+- **Deliverables:** Pure domain module (freshness, consumption, days of cover, risk level, reorder suggestion); service + job; `forecast_result` storage; explanation output; baseline method (e.g. moving average) documented.
+- **Dependencies:** P2, P4.
+- **Acceptance:** Golden-dataset tests; stale/unknown stock ⇒ low confidence and never "confirmed"; zero/sparse history handled; outliers and duplicates handled per documented rule; results reproducible.
+- **Risks:** Over-fitting on synthetic data; false confidence. Mitigation: simple baseline first, backtest harness, show confidence. ML deferred.
+
+## P6 — Medication Alternative Matching
+- **Objective:** Suggest candidate alternatives with transparent criteria.
+- **Deliverables:** Matching domain module (ingredient, strength, form, route); suggestion records; pharmacist review workflow (approve/reject, audit); UI review queue.
+- **Dependencies:** P4 (roles), catalog data; criteria approved (Q6).
+- **Acceptance:** Only products matching approved criteria are suggested; every suggestion shows match reasons and differences; status starts `pending`; only pharmacist role can approve; no auto-substitution anywhere.
+- **Risks:** Clinical/safety liability from wrong matches. Mitigation: conservative criteria, mandatory human review, explicit "decision support only" disclaimer, domain expert sign-off.
+
+## P7 — Dashboard & Alerts
+- **Objective:** Surface risks to the right people.
+- **Deliverables:** Risk dashboard by chain/branch, drill-down, alert rules (stock-out risk, stale data, data quality), acknowledgement, data-freshness indicators.
+- **Dependencies:** P5, P6.
+- **Acceptance:** Alerts reproducible from data; a branch that stops reporting raises a stale-data alert; users see only their scope; Playwright E2E for key flows.
+- **Risks:** Alert fatigue. Mitigation: thresholds configurable, severity levels, dedup.
+
+## P8 — Testing, Security & Quality
+- **Objective:** Harden the prototype.
+- **Deliverables:** Coverage report, security review (auth, RBAC, tenant isolation, OWASP basics, dependency scan), performance check on target volumes, logging, README/runbook.
+- **Dependencies:** P3–P7.
+- **Acceptance:** Agreed coverage on domain modules; zero known cross-tenant leaks; no secrets in repo; documented limitations; CI green.
+- **Risks:** Late discovery of structural issues → mitigated by tests starting in P2.
+
+## P9 — Future Real-Data Integration
+- **Objective:** Prepare (not build) the path to real data.
+- **Deliverables:** Import-adapter design (file/CSV/DB/API), data-contract spec incl. timestamps/units, mapping & reconciliation approach, batch/expiry design extension, privacy/compliance checklist, ML forecasting evaluation plan.
+- **Dependencies:** P8 + real source information from stakeholders.
+- **Acceptance:** Approved integration design; no assumption of external APIs; batch/expiry migration plan reviewed.
+- **Risks:** Real data far dirtier/different than synthetic; legal/regulatory constraints. Mitigation: adapter + validation layer, staging imports.
+
+---
+
+## Proposed first implementation task (after approval)
+**P1-A:** Create the project skeleton (Django project with empty apps `tenancy`, `accounts`, `catalog`, `inventory`, `forecasting`, `alternatives`, `alerts`, `datagen`; pytest config; Docker Compose with Postgres; CI running an empty test suite) plus the pure-domain package layout. No features. Acceptance: `pytest` passes, `docker compose up` brings up DB + API health endpoint.
+**Status of P1-A acceptance:** DB-free checks pass (`manage.py check`, `ruff check .`, `pytest -k deny_by_default`, `uv lock --check`). The `docker compose up` criterion is **PENDING — NOT VERIFIED**: Docker is currently unavailable on the dev machine. The DB-backed health test (`test_health_ok_and_public`) has also not been run.
