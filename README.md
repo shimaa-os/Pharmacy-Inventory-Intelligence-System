@@ -25,4 +25,4 @@ Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at 
   It must **never** be used in staging or production, and no real data may ever be placed behind it.
 - `.env`, `.venv`, and credentials are git-ignored. Supabase secret keys bypass RLS: server-side only,
   never in frontend code or committed files.
-- No migrations have been run. Do not run `migrate` against any shared database without explicit approval.
+- No migration has been applied to any local, shared, Supabase or production database. (CI applies `accounts.0001_initial` to a disposable PostgreSQL service on every run; run 44167125574 passed.) Do not run `migrate` against any shared database without explicit approval.

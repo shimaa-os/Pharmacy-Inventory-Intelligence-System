@@ -4,7 +4,10 @@ Status: **Decisions in §1 were approved by the owner on 2026-11-17 (in chat).**
 and formalized in ADR-0001 to ADR-0004 (`docs/adr/`). Everything not listed under "Approved decisions" remains
 PROVISIONAL (see OPEN_QUESTIONS.md).
 
-**Migration status:** `accounts.0001_initial` has been **generated** (`backend/apps/accounts/migrations/0001_initial.py`). It has **NOT been applied** and has **NOT been executed or verified against a real PostgreSQL database**; its SQL was rendered and reviewed **offline only**. No database has been touched: every database-level guarantee below is DECLARED in the model and migration but NOT YET APPLIED OR TESTED.
+**Migration and verification status (as of CI run 44167125574):**
+- `accounts.0001_initial` is **generated** (`backend/apps/accounts/migrations/0001_initial.py`). Its SQL was first rendered and reviewed offline.
+- **Verified on PostgreSQL 17 in disposable CI infrastructure only:** GitHub Actions run 44167125574 (commit 2368dee) applied the migration to a disposable `postgres:17` GitHub Actions service container and executed **all 16 PostgreSQL constraint tests** (7 test functions, including all 10 cases of the bypass-write-path test) successfully. pytest: 154 passed, 0 skipped. The CI checker printed `OK: every required PostgreSQL constraint test was executed.`
+- **NOT verified:** a local PostgreSQL, Docker (`docker compose up` has not been run), Supabase, or any production database; the migration has **not been applied** to any of them. Behaviour on other PostgreSQL versions or locale/collation configurations was **not** verified.
 
 ## 1. Approved decisions
 
@@ -25,7 +28,7 @@ verification / password reset are needed in the prototype.
 `AUTH_USER_MODEL` must be set before the first `migrate` of any app; swapping it afterwards is very costly.
 `Membership` is an ordinary table and can be added later with a normal migration.
 
-## 3. `accounts.User` (implemented in code; initial migration generated, not applied)
+## 3. `accounts.User` (implemented in code; initial migration generated; verified on PostgreSQL 17 in CI only)
 | Field | Definition | Notes |
 |---|---|---|
 | `id` | `BigAutoField(primary_key=True)` | approved: bigint |
@@ -74,7 +77,7 @@ What the PostgreSQL 17 documentation (section 9.7.3) says, and what it does not:
 - Ranges in bracket expressions are defined "in the collating sequence", and the docs warn:
   *"Ranges are very collating-sequence-dependent, so portable programs should avoid relying on them."*
   **The documentation does not say that ranges are code-point based**, so a regex range is not a documented
-  guarantee. (I believe the engine uses code-point order, but that is not documented and not verified here.)
+  guarantee. (I believe the engine uses code-point order, but that is not documented. In CI run 44167125574 the informational probe of this regex behaved as expected for its 9 sample values on that PostgreSQL 17 container; that is one configuration and does not make range semantics a documented guarantee.)
 - `^`/`$` anchor to the string by default (non-newline-sensitive). Character classes such as `[[:alpha:]]`
   depend on the collation / `LC_CTYPE`. The pattern-matching operators do not support nondeterministic
   collations.
@@ -83,7 +86,7 @@ Conclusion: the regex is probably fine but **not provably deterministic from the
 used. `TRANSLATE(email, <allowed set>, '') = ''` compares characters one by one: **no regex engine, no ranges,
 no character classes, no collation or locale involved.**
 
-Assumptions of the `TRANSLATE` constraint (all to be confirmed by the DB-backed tests, §6):
+Assumptions of the `TRANSLATE` constraint (to be confirmed by the DB-backed tests, §6; status after CI run 44167125574 is noted below the list):
 1. `translate()` deletes every character of `from` that has no counterpart in `to` (`to` is empty).
 2. The column uses a **deterministic** collation (the default) so `= ''` is an exact comparison.
 3. The server encoding is valid for the stored data; with UTF8 (expected) each character is a code point.
@@ -94,7 +97,9 @@ Assumptions of the `TRANSLATE` constraint (all to be confirmed by the DB-backed 
 Effect on `LOWER()` caveats: with ASCII-only, lower-case-only data, `LOWER()` in constraints 2 and 4 only ever
 sees ASCII lower-case characters, which no collation changes. (Locale-specific upper-casing, e.g. Turkish `i`/`I`,
 only affects the symmetric `UPPER(email) = UPPER(param)` used by `iexact`, which stays consistent on both sides.)
-This reasoning is untested.
+This reasoning is not covered by a test and was not verified for other locales or collations.
+
+Status after CI run 44167125574 (PostgreSQL 17 service container, default configuration of that image): assumptions 1 and 3 are asserted directly by tests (the `TRANSLATE` expression agrees with the Python rule for every probed code point; `server_encoding` is UTF8). The migration applying and the constraints rejecting and accepting the expected values is consistent with assumptions 2 and 5, but they are not individually asserted. Assumption 4 is not tested. None of this was verified on other PostgreSQL versions or locale/collation configurations.
 
 ### 3.2 Application-level rules
 - **One normalization function** (`normalize_email`): NFKC → strip → lower-case → NFKC; idempotent; `None` → `""`.
@@ -161,8 +166,8 @@ A characterization test pins the current behaviour so that any future change is 
 | `loaddata` (`save_base(raw=True)`) | no | **not applied** | enforced (fixtures must use lower-case printable-ASCII emails) |
 | Raw SQL | no | not applied | enforced |
 
-Therefore: **application checks are a convenience; the database constraints are the guarantee** — once they
-have been applied and tested. `get_or_create(email="Ali@x.com")` does a case-sensitive lookup; callers must pass
+Therefore: **application checks are a convenience; the database constraints are the guarantee** — as tested
+in the disposable CI database (run 44167125574, PostgreSQL 17); not yet applied or tested on any local, Supabase or production database. `get_or_create(email="Ali@x.com")` does a case-sensitive lookup; callers must pass
 a normalized email or use `email__iexact`.
 
 ## 4. `Membership` (specification only — code in P4)
@@ -201,17 +206,16 @@ points (checked for 0x01–0x2FF and selected others); `create_user`, `clean()` 
 and `save()` never reaches the database layer; a characterization test documents that direct `save()` does
 **not** validate email syntax (§3.2.2) while `create_user` and `clean_fields()` do; no tenant fields on `User`.
 
-**DB-backed — WRITTEN BUT SKIPPED BY DEFAULT, NEVER EXECUTED** (guard: `RUN_DB_CONSTRAINT_TESTS=1`, isolated
-PostgreSQL only, see Q19): server encoding is UTF8; the `TRANSLATE` expression agrees with the Python rule for
+**DB-backed — skipped by default; EXECUTED AND PASSED in CI** (guard: `RUN_DB_CONSTRAINT_TESTS=1`, isolated
+PostgreSQL only, see Q19; before CI run 44167125574 they had never been executed): server encoding is UTF8; the `TRANSLATE` expression agrees with the Python rule for
 every probed code point; informational probe of the *rejected* regex alternative; bad values (empty, upper-case,
 non-ASCII local part and domain, homoglyph, fullwidth, space, control, trailing newline, zero-width space) are
 rejected by **`bulk_create`, `QuerySet.update()` and raw SQL**; every printable ASCII character except upper-case
 letters is accepted (proves the generated literal, incl. quote, backslash, `%`); case-insensitive uniqueness and
-`iexact` lookup; Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was rendered and reviewed
-offline only; it must still be applied and tested on an isolated PostgreSQL before it is applied anywhere shared.
+`iexact` lookup; Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was first rendered and
+reviewed offline; it has since been applied and these tests executed in the disposable CI database. It must still be applied and tested on an isolated PostgreSQL of its own before it is applied to any local, shared, Supabase or production database.
 
-**Until those tests have been executed against an isolated PostgreSQL, the database constraints must be
-described as "declared and SQL-reviewed offline", never as "tested".**
+**Wording rule:** the database constraints may be described as "verified on PostgreSQL 17 in disposable CI infrastructure (GitHub Actions run 44167125574)". They must not be described as verified on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations.
 
 ## 7. Risks
 - **Constraint ordering:** `0001_initial` now freezes this model's constraints; later changes need a new migration.
@@ -225,8 +229,7 @@ described as "declared and SQL-reviewed offline", never as "tested".**
 - ASCII-only excludes legitimate internationalized addresses (accepted for the prototype; Q21, P9).
 - Homograph domains in Punycode form are accepted (not detectable here).
 - `loaddata` strictness (lower-case ASCII fixtures only).
-- The `TRANSLATE` assumptions in §3.1.1 are unverified until the DB tests run.
+- The `TRANSLATE` assumptions in §3.1.1 were verified only on PostgreSQL 17 in CI run 44167125574 (see the status note there); other versions and locale/collation configurations are unverified.
 
 ## 8. Not done / pending
-`accounts.0001_initial` generated but NOT applied and NOT verified on PostgreSQL (SQL reviewed offline only) · no database access · no `Membership`/`Chain`/`Branch` code · DB-backed tests
-written but never executed · constraint SQL reviewed offline only · ADRs: ADR-0001 to ADR-0004 (`docs/adr/`).
+`accounts.0001_initial` verified on PostgreSQL 17 in disposable CI only (run 44167125574); NOT applied to or verified on a local PostgreSQL, Docker, Supabase or production · no `Membership`/`Chain`/`Branch` code · other PostgreSQL versions and locale/collation configurations not tested · ADRs: ADR-0001 to ADR-0004 (`docs/adr/`).

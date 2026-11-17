@@ -22,4 +22,4 @@ explicitly as IDNA/Punycode (`xn--...`); nothing is converted automatically.
 ## Consequences
 - Users with non-ASCII addresses must use Punycode in the prototype.
 - Punycode homograph domains cannot be detected here.
-- The `TRANSLATE` constraint is declared and reviewed offline, **not** executed against PostgreSQL yet.
+- The `TRANSLATE` constraint was first reviewed offline and then **executed on PostgreSQL 17 in disposable CI infrastructure** (GitHub Actions run 44167125574 (commit 2368dee)): the SQL expression agreed with the Python rule for every probed code point and the server encoding was UTF8. It was **not** verified on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations.

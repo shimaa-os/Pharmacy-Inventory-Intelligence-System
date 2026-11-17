@@ -17,6 +17,6 @@ Define `accounts.User` (`AbstractBaseUser` + `PermissionsMixin`, `email` as `USE
 - UUID primary key: not chosen by the owner.
 
 ## Consequences
-- `accounts.0001_initial` (contains the `User` model) has been generated. It has NOT been applied and NOT
-  executed or verified against a real PostgreSQL database; its SQL was rendered and reviewed offline only.
+- `accounts.0001_initial` (contains the `User` model) has been generated. Its SQL was first rendered and reviewed offline; it was then applied and tested on **PostgreSQL 17 in disposable CI infrastructure only** (GitHub Actions run 44167125574 (commit 2368dee), a disposable `postgres:17` service container; all 16 PostgreSQL constraint tests passed).
+- It has **not** been applied to or verified on a local PostgreSQL, Docker, Supabase or production database.
 - `is_staff` only grants Django admin access, not tenant data access.
