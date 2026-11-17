@@ -120,6 +120,7 @@ Alternatives considered (not recommended for MVP): schema-per-tenant (migration/
 ## 8. Authentication and RBAC
 
 - **Auth:** Django-managed users. Session cookie or JWT (short-lived access + refresh) — **[DECISION D3]**; Next.js talks to the API via httpOnly cookies to limit token theft.
+  **Interim policy (audit F3):** until D3 is decided, DRF uses `SessionAuthentication` only (Basic authentication is not enabled), the browsable API renders only when `DEBUG` is true, and the public health endpoint disables authentication. This is a stop-gap, **not** the D3 decision; D3 stays PROVISIONAL.
 - **Supabase:** used as **managed PostgreSQL only**, not as the auth provider, to keep one source of truth for users/roles and avoid duplicating RBAC between Supabase Auth/RLS and Django **[DECISION D4]**. (Using Supabase Auth + RLS as the primary mechanism is possible, but it moves authorization into SQL policies and splits logic across two systems.)
 - **RBAC:** `Membership(user, chain, branch?, role)`. DRF permission classes check role + scope on every view; object-level checks confirm the object's `chain_id` matches the user's.
 - Role matrix is in PROJECT_DISCOVERY.md §3 (needs approval).
@@ -152,7 +153,7 @@ Docker Compose: `db` (Postgres), `api` (Django), `web` (Next.js). Same compose r
 |---|---|---|---|
 | D1 | Tenancy model | Shared schema + `chain_id` | PROVISIONAL - not reviewed |
 | D2 | PostgreSQL RLS | Add (P4 or P8), not a blocker | PROVISIONAL - not reviewed |
-| D3 | Session vs JWT | httpOnly session or JWT-in-cookie | PROVISIONAL - not reviewed |
+| D3 | Session vs JWT | httpOnly session or JWT-in-cookie | PROVISIONAL - not reviewed (interim `SessionAuthentication`-only default in place since audit F3; not the D3 decision) |
 | D4 | Supabase role | Managed Postgres only; Django owns auth | PROVISIONAL - not reviewed |
 | D5 | Background jobs | Management command first; worker only if needed | PROVISIONAL - not reviewed |
 | D6 | Snapshot storage | Stored snapshot (with `as_of`) plus ledger | PROVISIONAL - not reviewed (the roadmap also lists it as OPEN) |

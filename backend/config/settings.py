@@ -87,9 +87,19 @@ USE_TZ = True
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Browsable API only in development: JSON-only everywhere else. DEBUG defaults to False and
+# unparseable values (e.g. "garbage") also give False, so the safe state is the default.
+_API_RENDERERS = ["rest_framework.renderers.JSONRenderer"]
+if DEBUG:
+    _API_RENDERERS.append("rest_framework.renderers.BrowsableAPIRenderer")
+
 REST_FRAMEWORK = {
+    # INTERIM (audit F3): session cookies only. This is NOT the D3 decision (D3 stays PROVISIONAL);
+    # Basic auth is intentionally not enabled. Revisit when D3 is decided.
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     # Deny by default; endpoints opt in explicitly (e.g. the health check).
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": _API_RENDERERS,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
