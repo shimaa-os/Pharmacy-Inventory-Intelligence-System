@@ -4,13 +4,14 @@ Prototype (synthetic data only) for pharmacy chains: stock-out risk detection, c
 estimates, and pharmacist-reviewed medication alternatives. See `docs/` for the (provisional) design.
 
 ## Stack
-Python 3.13 · Django 5.2 + Django REST Framework · PostgreSQL · (Next.js + TypeScript planned, P3)
+Python 3.14 · Django 5.2 + Django REST Framework · PostgreSQL · (Next.js + TypeScript planned, P3)
 
 ## Layout
 - `docs/` — discovery, architecture, database design, roadmap, open questions (all PROVISIONAL)
 - `backend/` — Django project (`apps/` modules are empty skeletons; `domain/` is framework-free)
 
 ## Local development
+The authoritative Python version is **3.14**, declared in `backend/.python-version` and used by CI (`setup-uv`) and the Dockerfile. `pyproject.toml` keeps the minimum `requires-python = ">=3.13"`.
 ```
 cd backend
 cp .env.example .env        # then edit; .env is git-ignored and must never be committed
