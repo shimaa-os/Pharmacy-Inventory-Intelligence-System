@@ -1,7 +1,7 @@
 # DESIGN — `accounts.User` and tenant membership
 
 Status: **Decisions in §1 were approved by the owner on 2026-11-17 (in chat).** They are recorded here
-until formal ADRs are written in P1 Step 5. Everything not listed under "Approved decisions" remains
+and formalized in ADR-0001 to ADR-0004 (`docs/adr/`). Everything not listed under "Approved decisions" remains
 PROVISIONAL (see OPEN_QUESTIONS.md). **No migration has been generated or run, and no database has been
 touched: every database-level guarantee below is DECLARED in the model but NOT YET APPLIED OR TESTED.**
 
@@ -228,4 +228,4 @@ described as "declared and SQL-reviewed offline", never as "tested".**
 
 ## 8. Not done / pending
 No migration generated or run · no database access · no `Membership`/`Chain`/`Branch` code · DB-backed tests
-written but never executed · constraint SQL reviewed offline only · ADR for these decisions pending (Step 5).
+written but never executed · constraint SQL reviewed offline only · ADRs: ADR-0001 to ADR-0004 (`docs/adr/`).

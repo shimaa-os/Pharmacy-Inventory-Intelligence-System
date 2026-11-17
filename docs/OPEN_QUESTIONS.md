@@ -3,7 +3,7 @@
 > **STATUS POLICY.** Every question and decision below is **PROVISIONAL (not reviewed)** unless it
 > appears in `docs/adr/` as *Accepted*. The "My default" values are working placeholders used so
 > design can proceed; they are **not approved**. Nothing here may be treated as permanently decided
-> until the owner explicitly reviews it. Reviewed items move to an ADR with the review date.
+> until the owner explicitly reviews it. Reviewed (explicitly accepted) items move to an ADR with the review date.
 
 Priority: **B** = blocks a phase, **S** = should answer soon, **D** = has a safe default.
 Answer inline; I will not decide these silently. "Default" is what I'd use if you say "go with your default".
@@ -29,6 +29,8 @@ Answer inline; I will not decide these silently. "Default" is what I'd use if yo
 
 ## Architectural decisions awaiting approval (all PROVISIONAL)
 
+No ADR exists for D1-D6 because none has been explicitly accepted. Accepted decisions: see `docs/adr/`.
+
 | ID | Decision | Recommendation (Provisional) | Trade-off |
 |---|---|---|---|
 | D1 | Multi-tenancy model | Shared schema + `chain_id` on every row | Simple and cheap; isolation relies on discipline + tests + RLS |
@@ -39,7 +41,7 @@ Answer inline; I will not decide these silently. "Default" is what I'd use if yo
 | D6 | Snapshot storage | Store snapshots (with `as_of`) plus ledger | Preserves staleness information; slight redundancy |
 
 ## Assumptions made (not confirmed)
-- No FastAPI/other comparison: the stack is fixed as given (Django REST Framework, PostgreSQL, Next.js + TypeScript).
+- Stack (Django REST Framework, PostgreSQL, Next.js + TypeScript): **confirmed by the owner 2026-11-17**, no comparison with alternatives - see [ADR-0006](adr/0006-fixed-technology-stack.md).
 - Single backend deployable (modular monolith); no microservices or multi-agent components.
 - Synthetic data only; no real patient or prescription data.
 - External pharmacy APIs do not exist; data comes from generator now, files/DB adapters later.
@@ -54,8 +56,11 @@ Answer inline; I will not decide these silently. "Default" is what I'd use if yo
 
 | # | Question | Status |
 |---|---|---|
-| Q17 | **User ↔ chain relationship.** Should `accounts.User` carry a `chain` foreign key, and should it be nullable (e.g. platform admins)? Alternative: no FK on User, tenancy only via `Membership`. | **DECIDED by owner 2026-11-17: option (c)** — no tenant FK on `User`; link via `Membership` only (see `docs/design/ACCOUNTS_USER.md`). ADR pending (Step 5). |
-| Q18 | Email uniqueness: case-insensitive unique (`LOWER(email)`) globally, or unique per chain? | **DECIDED by owner 2026-11-17:** system-wide, case-insensitive (`Lower(email)` DB constraint). ADR pending (Step 5). |
+| Q17 | **User ↔ chain relationship.** Should `accounts.User` carry a `chain` foreign key, and should it be nullable (e.g. platform admins)? Alternative: no FK on User, tenancy only via `Membership`. | **DECIDED by owner 2026-11-17: option (c)** — no tenant FK on `User`; link via `Membership` only (see `docs/design/ACCOUNTS_USER.md`). ADR: [ADR-0001](adr/0001-user-identity-without-tenant-fields.md). |
+| Q18 | Email uniqueness: case-insensitive unique (`LOWER(email)`) globally, or unique per chain? | **DECIDED by owner 2026-11-17:** system-wide, case-insensitive (`Lower(email)` DB constraint). ADR: [ADR-0002](adr/0002-email-system-wide-case-insensitive-uniqueness.md). |
 | Q19 | Environment isolation: how are dev / test / production databases separated (separate Supabase projects vs local Postgres for dev/test)? | **OPEN** — tests must never run against production |
 | Q20 | Should the local-development credential in `docker-compose.yml`/CI be replaced by an environment-variable reference? | **OPEN** (compose intentionally left unchanged for now) |
-| Q21 | Internationalized (non-ASCII) email addresses and IDN domains. Prototype policy **approved by owner 2026-11-17: printable ASCII only**, IDNA/Punycode domains entered explicitly, nothing auto-converted. Revisit with a proper IDNA 2008 library, homograph handling and a display strategy. | **DEFERRED to P9** (policy approved for the prototype only). ADR pending (Step 5). |
+| Q21 | Internationalized (non-ASCII) email addresses and IDN domains. Prototype policy **approved by owner 2026-11-17: printable ASCII only**, IDNA/Punycode domains entered explicitly, nothing auto-converted. Revisit with a proper IDNA 2008 library, homograph handling and a display strategy. | **DEFERRED to P9** (policy approved for the prototype only). ADR: [ADR-0003](adr/0003-prototype-email-charset-printable-ascii.md). |
+| Q22 | **Freshness gap.** Q5's provisional default ("24h fresh, >72h stale") leaves 24-72h undefined. Which status applies between the thresholds, and is there one threshold or two? The domain `FreshnessPolicy` has no default value until this is decided. | **OPEN** |
+| Q23 | **Missing sales days.** In a demand history, does a day with no record mean zero units sold or missing data? This changes the average daily consumption. The domain makes no assumption. | **OPEN** |
+| Q24 | **Inventory unit of measure.** What inventory unit-of-measure model should the system support, including whole packs, individual units, and fractional quantities? Not decided: the domain types currently use `int` for quantities only as a placeholder (`StockObservation.quantity`, `DailyDemand.units`, `CoverageResult.stock_used`, `suggested_reorder_qty`), and neither `int` nor `Decimal` is chosen. **Must be resolved before P5 coverage business logic.** | **OPEN** |

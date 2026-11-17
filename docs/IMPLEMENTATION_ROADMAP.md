@@ -15,7 +15,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P1 — Domain Model & Architecture
 - **Objective:** Freeze the domain vocabulary, module boundaries, and project skeleton plan.
-- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for D1–D6 (planned for Step 5, not yet written; D6 snapshot storage is still OPEN); repo structure + CI/test conventions (docs, then a minimal skeleton).
+- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; D1–D6 stay PROVISIONAL, and D6 snapshot storage is still OPEN, until the owner accepts them); repo structure + CI/test conventions (docs, then a minimal skeleton).
 - **Dependencies:** P0.
 - **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
 - **Risks:** Over-design. Mitigation: only entities needed by P2–P7.
