@@ -19,7 +19,8 @@ kept because Django's system check `auth.E003` requires it for `USERNAME_FIELD`.
 - PostgreSQL `citext`: needs an extension; the functional constraint avoids it.
 
 ## Consequences
-- **The constraints are declared and their SQL was reviewed offline only.** No migration has been generated
-  or applied, and the 16 database-backed tests have never been executed (they need an isolated PostgreSQL,
+- **The constraints are declared and their SQL was reviewed offline only.** `accounts.0001_initial` has been generated but
+  NOT applied or executed on PostgreSQL (its SQL was rendered and reviewed offline only), and the 16
+  database-backed tests have never been executed (they need an isolated PostgreSQL,
   open question Q19). The database guarantee is therefore not yet verified.
 - Direct `User.save()` does not validate email syntax (known limitation, `ACCOUNTS_USER.md` section 3.2.2).

@@ -25,4 +25,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen
       - run: uv run ruff check .
-      - run: uv run pytest
+      - name: pytest (includes PostgreSQL constraint tests)
+        run: uv run pytest --junitxml=${{ runner.temp }}/pytest-report.xml
+        env:
+          # Runs the accounts DB-constraint tests. Safe here: DATABASE_URL points to the
+          # disposable postgres service above; pytest-django creates/drops test_pharmacy.
+          RUN_DB_CONSTRAINT_TESTS: "1"
+      - name: Verify PostgreSQL constraint tests were executed, not skipped
+        run: python3 ../.github/scripts/check_db_tests_executed.py ${{ runner.temp }}/pytest-report.xml

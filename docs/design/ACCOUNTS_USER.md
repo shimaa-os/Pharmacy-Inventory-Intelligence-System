@@ -2,8 +2,9 @@
 
 Status: **Decisions in §1 were approved by the owner on 2026-11-17 (in chat).** They are recorded here
 and formalized in ADR-0001 to ADR-0004 (`docs/adr/`). Everything not listed under "Approved decisions" remains
-PROVISIONAL (see OPEN_QUESTIONS.md). **No migration has been generated or run, and no database has been
-touched: every database-level guarantee below is DECLARED in the model but NOT YET APPLIED OR TESTED.**
+PROVISIONAL (see OPEN_QUESTIONS.md).
+
+**Migration status:** `accounts.0001_initial` has been **generated** (`backend/apps/accounts/migrations/0001_initial.py`). It has **NOT been applied** and has **NOT been executed or verified against a real PostgreSQL database**; its SQL was rendered and reviewed **offline only**. No database has been touched: every database-level guarantee below is DECLARED in the model and migration but NOT YET APPLIED OR TESTED.
 
 ## 1. Approved decisions
 
@@ -12,7 +13,7 @@ touched: every database-level guarantee below is DECLARED in the model but NOT Y
 | Q17 | **Option (c):** `User` is a global identity with **no tenant fields**. A user's link to a chain/branch exists only through `Membership` (implemented in P4). |
 | Q18 | Email is the login identifier and is **unique system-wide, case-insensitively**, enforced in the database. |
 | ID type | `User.id` is `bigint` (`BigAutoField`). |
-| Deliverable | Design document + `User` model code + `AUTH_USER_MODEL`, **without migrations**. `Membership` code is deferred to P4. |
+| Deliverable | Design document + `User` model code + `AUTH_USER_MODEL`, **without migrations** at that step (the initial migration was generated later, in P1 remediation step A1). `Membership` code is deferred to P4. |
 | Hardening | Single normalization function; empty/`None` emails rejected; `create_user` validates format and length; DB `CHECK` constraints for non-empty and lower-case email. |
 | Email charset (prototype) | **Printable ASCII only** (`!`..`~`, 94 characters). Normalization order: NFKC → strip → lower-case → NFKC → ASCII validation. Internationalized domains are **deferred** (Q21): they must be entered explicitly as IDNA/Punycode (`xn--…`). Enforced in `UserManager`, `clean()`, `save()` **and** by a database constraint. |
 
@@ -24,7 +25,7 @@ verification / password reset are needed in the prototype.
 `AUTH_USER_MODEL` must be set before the first `migrate` of any app; swapping it afterwards is very costly.
 `Membership` is an ordinary table and can be added later with a normal migration.
 
-## 3. `accounts.User` (implemented in code, not migrated)
+## 3. `accounts.User` (implemented in code; initial migration generated, not applied)
 | Field | Definition | Notes |
 |---|---|---|
 | `id` | `BigAutoField(primary_key=True)` | approved: bigint |
@@ -206,14 +207,14 @@ every probed code point; informational probe of the *rejected* regex alternative
 non-ASCII local part and domain, homoglyph, fullwidth, space, control, trailing newline, zero-width space) are
 rejected by **`bulk_create`, `QuerySet.update()` and raw SQL**; every printable ASCII character except upper-case
 letters is accepted (proves the generated literal, incl. quote, backslash, `%`); case-insensitive uniqueness and
-`iexact` lookup; Punycode domains stored verbatim and unique. Generated migration SQL must also be reviewed
-(`sqlmigrate`) before the first migration is applied.
+`iexact` lookup; Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was rendered and reviewed
+offline only; it must still be applied and tested on an isolated PostgreSQL before it is applied anywhere shared.
 
 **Until those tests have been executed against an isolated PostgreSQL, the database constraints must be
 described as "declared and SQL-reviewed offline", never as "tested".**
 
 ## 7. Risks
-- **Constraint ordering:** the first `makemigrations` freezes this model; review before generating it.
+- **Constraint ordering:** `0001_initial` now freezes this model's constraints; later changes need a new migration.
 - **Supabase `rls_auto_enable` function** exists in the target project. Its behaviour on new `public` tables
   is unknown and must be understood (read-only) before any `migrate` against Supabase.
 - **Django admin / `is_staff`** can expose cross-tenant data in P4+; restrict or disable for tenant models.
@@ -227,5 +228,5 @@ described as "declared and SQL-reviewed offline", never as "tested".**
 - The `TRANSLATE` assumptions in §3.1.1 are unverified until the DB tests run.
 
 ## 8. Not done / pending
-No migration generated or run · no database access · no `Membership`/`Chain`/`Branch` code · DB-backed tests
+`accounts.0001_initial` generated but NOT applied and NOT verified on PostgreSQL (SQL reviewed offline only) · no database access · no `Membership`/`Chain`/`Branch` code · DB-backed tests
 written but never executed · constraint SQL reviewed offline only · ADRs: ADR-0001 to ADR-0004 (`docs/adr/`).

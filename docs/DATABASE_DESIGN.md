@@ -1,6 +1,6 @@
 # DATABASE_DESIGN — Pharmacy Inventory Intelligence System
 
-Status: DRAFT — all content PROVISIONAL until reviewed (see OPEN_QUESTIONS.md). No migrations yet. PostgreSQL. Names are proposals.
+Status: DRAFT — all content PROVISIONAL until reviewed (see OPEN_QUESTIONS.md). `accounts.0001_initial` has been generated but has NOT been applied or tested against a real PostgreSQL database (its SQL was rendered and reviewed offline only); no other migrations exist. PostgreSQL. Names are proposals.
 Convention: every tenant-owned table has `chain_id` (FK → chain), `created_at`, `updated_at`. PKs are UUIDs (or bigint — minor, Q-detail). All timestamps `timestamptz` in UTC.
 
 ---

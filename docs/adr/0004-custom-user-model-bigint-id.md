@@ -17,5 +17,6 @@ Define `accounts.User` (`AbstractBaseUser` + `PermissionsMixin`, `email` as `USE
 - UUID primary key: not chosen by the owner.
 
 ## Consequences
-- No migration has been generated or applied yet; the first one will contain the `User` model.
+- `accounts.0001_initial` (contains the `User` model) has been generated. It has NOT been applied and NOT
+  executed or verified against a real PostgreSQL database; its SQL was rendered and reviewed offline only.
 - `is_staff` only grants Django admin access, not tenant data access.
