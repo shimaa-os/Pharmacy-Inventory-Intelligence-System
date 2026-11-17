@@ -24,6 +24,10 @@ Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at 
 - **`pharmacy_dev` is strictly a local-development / throwaway-CI credential** (used in
   `docker-compose.yml` and `.github/workflows/ci.yml` for disposable Postgres containers).
   It must **never** be used in staging or production, and no real data may ever be placed behind it.
+- **Compose publishes its ports on `127.0.0.1` only** (PostgreSQL 5432, API 8000), so the dev database and
+  the DEBUG API are not published on LAN/Wi-Fi interfaces. This does not isolate them from local
+  processes and users on the host or from other containers on the compose network, and a local
+  `docker-compose.override.yml` could add more published ports. Keep the binding as it is.
 - `.env`, `.venv`, and credentials are git-ignored. Supabase secret keys bypass RLS: server-side only,
   never in frontend code or committed files.
 - No migration has been applied to any local, shared, Supabase or production database. (CI applies `accounts.0001_initial` to a disposable PostgreSQL service on every run; run 44167125574 passed.) Do not run `migrate` against any shared database without explicit approval.
