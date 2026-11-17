@@ -35,7 +35,7 @@ No ADR exists for D1-D6 because none has been explicitly accepted. Accepted deci
 |---|---|---|---|
 | D1 | Multi-tenancy model | Shared schema + `chain_id` on every row | Simple and cheap; isolation relies on discipline + tests + RLS |
 | D2 | PostgreSQL Row-Level Security | Add as defense in depth (P4 or P8) | Extra safety; slightly more setup/debugging complexity |
-| D3 | Auth transport | httpOnly cookie (session or JWT in cookie) | Safer for browser than localStorage tokens; needs CSRF handling |
+| D3 | Auth transport | httpOnly cookie (session or JWT in cookie) | Safer for browser than localStorage tokens; needs CSRF handling. **Interim (audit F3):** DRF is `SessionAuthentication`-only (no Basic), the browsable API is development-only, and `/api/v1/health/` disables authentication; this is a stop-gap and **not** the D3 decision, which stays PROVISIONAL. |
 | D4 | Supabase usage | Managed PostgreSQL only; Django owns users/roles | One authz system; forgoes Supabase Auth/realtime niceties |
 | D5 | Background processing | Management command/scheduler first; worker later if needed | Less infrastructure now; recomputation is batch-style |
 | D6 | Snapshot storage | Store snapshots (with `as_of`) plus ledger | Preserves staleness information; slight redundancy |
