@@ -6,7 +6,8 @@ services:
       POSTGRES_PASSWORD: pharmacy_dev   # local dev only
       POSTGRES_DB: pharmacy
     ports:
-      - "5432:5432"
+      # Loopback only (audit F7): never expose the dev database on the LAN.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +24,8 @@ services:
       DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
       DATABASE_URL: postgres://pharmacy:pharmacy_dev@db:5432/pharmacy
     ports:
-      - "8000:8000"
+      # Loopback only (audit F7): DEBUG is on and the secret key is a dev value.
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
