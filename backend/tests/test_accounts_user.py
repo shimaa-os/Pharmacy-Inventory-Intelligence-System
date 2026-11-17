@@ -339,6 +339,204 @@ def test_create_superuser_rejects_non_superuser_flags(flag):
 
 
 # ---------------------------------------------------------------------------------------------
+# full_clean()/clean_fields() normalize BEFORE field validation (audit F4). No database access.
+# ---------------------------------------------------------------------------------------------
+
+FIELDS_EXCLUDED = ["password", "last_login"]  # required fields irrelevant to the email checks
+NBSP = chr(0xA0)
+FULLWIDTH_U = chr(0xFF55)
+FULLWIDTH_ADDRESS = "".join(
+    chr(code) for code in (0xFF21, 0xFF22, 0xFF20, 0xFF38, 0xFF0E, 0xFF43, 0xFF4F, 0xFF4D)
+)
+KELVIN = chr(0x212A)
+E_ACUTE = chr(0xE9)
+U_UMLAUT = chr(0xFC)
+
+
+def run_full_clean(email):
+    """Model validation without the database-backed unique/constraint checks."""
+    user = User(email=email)
+    user.full_clean(exclude=FIELDS_EXCLUDED, validate_unique=False, validate_constraints=False)
+    return user.email
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("  User@Example.com  ", "user@example.com"),
+        (f"{NBSP}user@example.com{NBSP}", "user@example.com"),
+        ("\tuser@example.com\n", "user@example.com"),
+        (f"{FULLWIDTH_U}ser@example.com", "user@example.com"),
+        (FULLWIDTH_ADDRESS, "ab@x.com"),
+        (f"{KELVIN}@x.com", "k@x.com"),
+        ("USER@EXAMPLE.COM", "user@example.com"),
+        ("user@xn--bcher-kva.de", "user@xn--bcher-kva.de"),
+    ],
+)
+def test_clean_fields_normalizes_before_field_validation(raw, expected):
+    user = User(email=raw)
+    user.clean_fields(exclude=FIELDS_EXCLUDED)  # must not raise
+    assert user.email == expected
+    assert run_full_clean(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "user@@example.com",
+        "user@example..com",
+        "no-at-sign",
+        "a b@x.com",
+        f"b{U_UMLAUT}cher@x.com",  # non-ASCII local part
+        f"user@b{U_UMLAUT}cher.de",  # IDN domain: rejected by clean(), not by clean_fields()
+        f"{E_ACUTE}@x.com",
+        "x" * 250 + "@x.com",
+    ],
+)
+def test_full_clean_still_rejects_invalid_emails(raw):
+    with pytest.raises(ValidationError):
+        run_full_clean(raw)
+
+
+@pytest.mark.parametrize("raw", [None, "", "   ", NBSP])
+def test_full_clean_reports_an_empty_email_as_a_blank_field(raw):
+    user = User(email=raw)
+    with pytest.raises(ValidationError) as excinfo:
+        user.clean_fields(exclude=FIELDS_EXCLUDED)
+    assert excinfo.value.error_dict["email"][0].code == "blank"
+    assert user.email == ""
+
+
+def test_clean_fields_leaves_the_email_alone_when_it_is_excluded():
+    raw = "  Raw@Example.COM  "
+    user = User(email=raw)
+    user.clean_fields(exclude=[*FIELDS_EXCLUDED, "email"])
+    assert user.email == raw
+
+
+def test_clean_fields_normalizes_even_when_other_fields_fail():
+    user = User(email="  User@Example.com  ")
+    with pytest.raises(ValidationError) as excinfo:
+        user.clean_fields()  # no exclusions: the blank password is reported
+    assert "password" in excinfo.value.error_dict
+    assert "email" not in excinfo.value.error_dict
+    assert user.email == "user@example.com"
+
+
+@pytest.mark.parametrize("raw", ["  User@Example.com  ", FULLWIDTH_ADDRESS, "a@xn--bcher-kva.de"])
+def test_normalization_through_clean_fields_is_idempotent(raw):
+    user = User(email=raw)
+    user.clean_fields(exclude=FIELDS_EXCLUDED)
+    first = user.email
+    user.clean_fields(exclude=FIELDS_EXCLUDED)
+    user.clean()
+    assert user.email == first == normalize_email(first)
+
+
+CONSISTENCY_INPUTS = [
+    "  User@Example.com  ",
+    f"{NBSP}user@example.com{NBSP}",
+    f"{FULLWIDTH_U}ser@example.com",
+    FULLWIDTH_ADDRESS,
+    f"{KELVIN}@x.com",
+    "USER@EXAMPLE.COM",
+    "user@xn--bcher-kva.de",
+    "user@@example.com",
+    "user@example..com",
+    "no-at-sign",
+    "a b@x.com",
+    f"b{U_UMLAUT}cher@x.com",
+    f"user@b{U_UMLAUT}cher.de",
+    "x" * 250 + "@x.com",
+    "",
+    "   ",
+    None,
+]
+
+
+@pytest.mark.parametrize("raw", CONSISTENCY_INPUTS, ids=repr)
+def test_model_validation_agrees_with_the_manager_logic(raw):
+    """create_user() uses prepare_email(); full_clean() must accept and reject the same inputs and
+    produce the same stored value. Both are database-free (no INSERT is performed)."""
+    try:
+        from_manager = prepare_email(raw)
+    except (ValidationError, ValueError):
+        from_manager = None
+    try:
+        from_model = run_full_clean(raw)
+    except ValidationError:
+        from_model = None
+    assert from_model == from_manager
+    assert UserManager.normalize_email(raw) == normalize_email(raw)
+
+
+# --- length boundaries (audit F4 review L2): the limit applies to the NORMALIZED value -----------
+EMAIL_254 = "b@" + ".".join(["a" * 63] * 3 + ["a" * 56]) + ".com"
+LIGATURE_FF = chr(0xFB00)  # NFKC expands one character to "ff"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (EMAIL_254, EMAIL_254),  # exactly 254 after normalization: accepted
+        ("  " + EMAIL_254.upper() + "  ", EMAIL_254),  # raw 258, 254 after strip/lower: accepted
+        ("b" + EMAIL_254, None),  # 255: rejected
+        (LIGATURE_FF + EMAIL_254[1:], None),  # raw 254 grows to 255 under NFKC: rejected
+    ],
+    ids=["254-accepted", "padded-raw-258-accepted", "255-rejected", "nfkc-growth-to-255-rejected"],
+)
+def test_email_length_limit_applies_to_the_normalized_value(raw, expected):
+    assert len(EMAIL_254) == EMAIL_MAX_LENGTH
+    if expected is None:
+        with pytest.raises(ValidationError) as excinfo:
+            run_full_clean(raw)
+        assert "email" in excinfo.value.error_dict
+        with pytest.raises(ValidationError):
+            prepare_email(raw)
+    else:
+        assert run_full_clean(raw) == expected
+        assert prepare_email(raw) == expected
+        assert len(expected) <= EMAIL_MAX_LENGTH
+
+
+# --- full_clean(exclude=["email"]) (audit F4 review L3) -----------------------------------------
+# Excluding email skips clean_fields() for it only. Model.full_clean() still calls clean(), which
+# normalizes the email and checks that it is printable ASCII.
+FULL_CLEAN_EXCLUDING_EMAIL = {
+    "exclude": [*FIELDS_EXCLUDED, "email"],
+    "validate_unique": False,
+    "validate_constraints": False,
+}
+
+
+def test_full_clean_excluding_email_still_normalizes_it_through_clean():
+    user = User(email="  Raw@Example.COM  ")
+    user.full_clean(**FULL_CLEAN_EXCLUDING_EMAIL)  # no error
+    assert user.email == "raw@example.com"
+    # the two paths are NOT equivalent: clean_fields() alone leaves an excluded email untouched
+    other = User(email="  Raw@Example.COM  ")
+    other.clean_fields(exclude=FULL_CLEAN_EXCLUDING_EMAIL["exclude"])
+    assert other.email == "  Raw@Example.COM  "
+
+
+def test_full_clean_excluding_email_still_rejects_a_non_ascii_local_part_through_clean():
+    user = User(email=f"b{U_UMLAUT}cher@x.com")
+    with pytest.raises(ValidationError) as excinfo:
+        user.full_clean(**FULL_CLEAN_EXCLUDING_EMAIL)
+    assert set(excinfo.value.error_dict) == {"__all__"}  # reported by clean(), not field "email"
+    assert excinfo.value.error_dict["__all__"][0].code == "email_not_ascii"
+
+
+def test_non_ascii_domain_passes_clean_fields_but_is_rejected_by_clean():
+    raw = f"user@b{U_UMLAUT}cher.de"
+    user = User(email=raw)
+    user.clean_fields(exclude=FIELDS_EXCLUDED)  # Django's validator converts the domain to Punycode
+    with pytest.raises(ValidationError) as excinfo:
+        user.clean()
+    assert excinfo.value.code == "email_not_ascii"
+
+
+# ---------------------------------------------------------------------------------------------
 # DB-backed tests: SKIPPED by default. Run ONLY against an isolated PostgreSQL:
 #   RUN_DB_CONSTRAINT_TESTS=1 uv run pytest tests/test_accounts_user.py -k db
 # ---------------------------------------------------------------------------------------------
@@ -452,3 +650,23 @@ def test_db_punycode_domain_is_stored_verbatim_and_unique():
     assert User.objects.get(pk=created.pk).email == "user@xn--bcher-kva.de"
     with pytest.raises(IntegrityError), transaction.atomic():
         User.objects.create_user("USER@XN--BCHER-KVA.DE", "pw")
+
+
+@db_constraints
+@pytest.mark.django_db
+def test_full_clean_reports_a_padded_case_variant_as_a_unique_violation():
+    """full_clean() normalizes first, so Django's field-level uniqueness check (unique=True on
+    email) compares the stored lower-case value and reports code "unique".
+
+    Without the F4 clean_fields() override the padded input fails the email field validator
+    first (code "invalid") and validate_unique() never runs for it, so the code assertion is
+    what proves F4. This does NOT exercise UniqueConstraint(Lower("email")); the test_db_ tests
+    cover that constraint."""
+    User.objects.create_user("dup@example.com", "pw")
+    candidate = User(email="  DUP@Example.COM ", password="x")
+    with pytest.raises(ValidationError) as excinfo:
+        candidate.full_clean()
+    assert candidate.email == "dup@example.com"
+    assert excinfo.value.error_dict["email"][0].code == "unique"
+    # control: a different address passes the same full validation against the real database
+    User(email="Other@Example.com", password="x").full_clean()
