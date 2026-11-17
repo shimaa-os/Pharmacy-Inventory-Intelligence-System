@@ -154,6 +154,13 @@ class User(AbstractBaseUser, PermissionsMixin):
             ),
         ]
 
+    def clean_fields(self, exclude=None):
+        # Django runs clean_fields() BEFORE clean(): normalize first so the field validators see the
+        # value that create_user()/save() would store (audit F4). Respect ``exclude``.
+        if exclude is None or "email" not in exclude:
+            self.email = normalize_email(self.email)
+        super().clean_fields(exclude=exclude)
+
     def clean(self):
         super().clean()
         self.email = normalize_email(self.email)

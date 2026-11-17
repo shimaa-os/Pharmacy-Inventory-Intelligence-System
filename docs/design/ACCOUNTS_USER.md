@@ -108,11 +108,12 @@ Status after CI run 44167125574 (PostgreSQL 17 service container, default config
   non-ASCII → `ValidationError(code="email_not_ascii")` with a message telling the user to enter IDNA/Punycode;
   spaces / control characters → `ValidationError(code="email_invalid_characters")`. The allowed set is the same
   `PRINTABLE_ASCII` constant that the database constraint uses.
-- `UserManager.create_user/create_superuser`, `User.clean()` and `User.save()` all apply it:
+- `UserManager.create_user/create_superuser`, `User.clean_fields()`, `User.clean()` and `User.save()` all apply it:
   | Entry point | Empty / `None` | Non-ASCII / space / control | Bad format / > 254 chars |
   |---|---|---|---|
   | `create_user`, `create_superuser` | `ValueError` | `ValidationError` | `ValidationError` |
   | `User.save()` | `ValueError` | `ValidationError` | **not checked** (see §3.2.2); length only by the database (`varchar(254)`) |
+  | `User.clean_fields()` (first step of `full_clean()`) | normalized first; an empty value is then reported as a blank field | normalized first; non-ASCII local parts fail the Django field validator (a non-ASCII *domain* is reported later by `clean()`) | checked by the field validators after normalization (§3.2.3) |
   | `User.clean()` | left `""` (reported by `full_clean` field validation) | `ValidationError` | not checked by `clean()` itself; checked by `full_clean()` / `clean_fields()` (see §3.2.2) |
 - `get_by_natural_key` looks up with `email__iexact` on the normalized value (used by Django's `ModelBackend`).
 - `create_superuser` requires `is_staff=True` and `is_superuser=True`.
@@ -141,7 +142,7 @@ The same holds for `user@example..com`, `.user@example.com`, `user@example`, `us
 | Layer | Syntax (`validate_email`) | Length > 254 | Status |
 |---|---|---|---|
 | `create_user` / `create_superuser` (`prepare_email`) | yes | yes (`ValidationError`) | the supported way to create accounts |
-| `full_clean()` / `clean_fields()` (Django `EmailField` validator; forms, DRF serializers) | yes | yes (`max_length`) | **must** be used by every API/UI that creates or edits emails (P3/P4) |
+| `full_clean()` / `clean_fields()` (Django `EmailField` validator; normalizes first since F4, §3.2.3) | yes | yes (`max_length`) | **must** be used by every API/UI that creates or edits emails (P3/P4); forms and serializers need their own early normalization (§3.2.3) |
 | `User.clean()` on its own | no | no | only normalization + charset |
 | `User.save()` | **no** | no (database `varchar(254)` raises `DataError`) | intentional, see below |
 | Database constraints | **no** | yes (`varchar(254)`) | no syntax `CHECK` is planned (an RFC-grade pattern is large and regex semantics were rejected for portability, §3.1.1) |
@@ -156,6 +157,42 @@ must use well-formed emails. Options considered but **not implemented** (to be d
 and rely on the layers above; (B) call `validate_email` and the length check in `save()`; (C) a single account
 service (`create_account`) used by the API. Current recommendation: A now, C in P4; B adds little protection.
 A characterization test pins the current behaviour so that any future change is deliberate.
+
+### 3.2.3 `full_clean()` / `clean_fields()` normalize first (audit F4)
+Django runs `clean_fields()` (field validators) **before** `clean()`. Originally only `clean()` normalized, so
+`full_clean()` rejected input that `create_user()` accepts (surrounding whitespace, NBSP, fullwidth or
+compatibility characters; upper-case stayed upper-case until `clean()` ran).
+- `User.clean_fields(exclude=None)` now calls `normalize_email` on `self.email` **before** `super().clean_fields()`.
+  The normalization helper and policy are unchanged (NFKC → strip → lower-case → NFKC; `None` → `""`).
+- **`exclude` — `clean_fields()` and `full_clean()` are not equivalent:**
+  - `clean_fields(exclude=["email"])` leaves the email **untouched**: not normalized, not validated, exactly as
+    Django skips an excluded field.
+  - `full_clean(exclude=["email"])` skips only the field-level step for email. It still calls `clean()`, which
+    **normalizes** the email and runs the model-level check (printable ASCII, error `email_not_ascii` reported
+    under `__all__`). So an excluded email can still change and can still be rejected.
+  - Without `exclude`, the email is also normalized when other fields fail (the blank-password error does not
+    stop it).
+- After the change `full_clean()` and `create_user()` accept and reject the same inputs and produce the same
+  stored value (database-free tests: parity matrix, idempotency, `exclude`, empty, invalid syntax, non-ASCII, length boundaries).
+- A non-ASCII *domain* (`user@bücher.de`) still passes Django's field validator (it converts the domain to
+  Punycode for the check) and is then rejected by `User.clean()` with `email_not_ascii`.
+- Unchanged: `save()` still does **not** validate email syntax (§3.2.2); `UserManager`, the database constraints
+  and the migration are untouched. `validate_unique()` and `validate_constraints()` need the database; a
+  PostgreSQL-gated test checks that `full_clean()` reports a padded, case-variant duplicate with the Django
+  field-uniqueness code `unique` (it runs only in CI). That test does not exercise `UniqueConstraint(Lower("email"))`;
+  the `test_db_` tests cover that constraint.
+
+**P4 integration notes (not implemented now):**
+- **Serializers** (DRF): the serializer's own `EmailField` validates *before* any model code runs, and the model
+  override does not help there. A serializer must normalize with `normalize_email` **before** its field-level
+  email validation (for example in `to_internal_value`/a pre-validation step) and should also call the
+  model's validation rules where it relies on them. Serializer-level uniqueness checks must compare the
+  normalized value.
+- **Forms / admin** (`ModelForm`): the form field cleans before the model's `full_clean()` runs, so the model
+  override does **not** solve form-level validation by itself. Django's `forms.EmailField` strips whitespace but
+  does not lower-case or NFKC-fold, so fullwidth/compatibility input is rejected at the form field. Forms need
+  equivalent early normalization (for example a normalizing form field via `formfield()`, or a `clean_email`
+  that runs before validation).
 
 ### 3.3 Write paths that bypass `save()` — what protects integrity
 | Path | Calls `save()`? | Python normalization / ASCII check | Database constraints (once migrated) |
