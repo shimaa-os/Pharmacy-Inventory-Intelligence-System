@@ -11,7 +11,7 @@ Stack (as given, not compared): **Python + Django REST Framework**, **PostgreSQL
 | Concern | How Django/DRF covers it |
 |---|---|
 | Maintainability | Mature conventions, migrations, ORM, admin; one codebase for API + domain logic |
-| Forecasting / data processing | Python ecosystem (pandas/NumPy/statsmodels) used inside pure domain modules |
+| Forecasting / data processing | Python ecosystem (pandas/NumPy/statsmodels) in the service layer; the pure `domain/` package is stdlib-only (ADR-0005), and adding a library there needs explicit owner approval |
 | Future ML | scikit-learn / similar plug into the same Python process or a worker later; no re-platforming |
 | Dev complexity | Auth, permissions, serializers, admin, test tooling are built in — small MVP team |
 | Testing | pytest + pytest-django; domain logic testable without DB or HTTP |
@@ -148,10 +148,13 @@ Docker Compose: `db` (Postgres), `api` (Django), `web` (Next.js). Same compose r
 
 ## 11. Decisions requiring approval
 
-| ID | Decision | My recommendation |
-|---|---|---|
-| D1 | Tenancy model | Shared schema + `chain_id` |
-| D2 | PostgreSQL RLS | Add (P4 or P8), not a blocker |
-| D3 | Session vs JWT | httpOnly session or JWT-in-cookie |
-| D4 | Supabase role | Managed Postgres only; Django owns auth |
-| D5 | Background jobs | Management command first; worker only if needed |
+| ID | Decision | My recommendation | Status |
+|---|---|---|---|
+| D1 | Tenancy model | Shared schema + `chain_id` | PROVISIONAL - not reviewed |
+| D2 | PostgreSQL RLS | Add (P4 or P8), not a blocker | PROVISIONAL - not reviewed |
+| D3 | Session vs JWT | httpOnly session or JWT-in-cookie | PROVISIONAL - not reviewed |
+| D4 | Supabase role | Managed Postgres only; Django owns auth | PROVISIONAL - not reviewed |
+| D5 | Background jobs | Management command first; worker only if needed | PROVISIONAL - not reviewed |
+| D6 | Snapshot storage | Stored snapshot (with `as_of`) plus ledger | PROVISIONAL - not reviewed (the roadmap also lists it as OPEN) |
+
+No ADR exists for D1-D6: an ADR is written only after the owner explicitly accepts a decision (see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0006.

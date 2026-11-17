@@ -69,6 +69,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 # PostgreSQL only (local Docker now; Supabase later = change DATABASE_URL).
 DATABASES = {"default": env.db("DATABASE_URL")}
 
+# Custom user model: must be set before the first migrate (see docs/design/ACCOUNTS_USER.md).
+AUTH_USER_MODEL = "accounts.User"
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

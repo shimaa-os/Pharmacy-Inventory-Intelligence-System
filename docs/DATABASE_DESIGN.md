@@ -1,6 +1,6 @@
 # DATABASE_DESIGN — Pharmacy Inventory Intelligence System
 
-Status: DRAFT — all content PROVISIONAL until reviewed (see OPEN_QUESTIONS.md). No migrations yet. PostgreSQL. Names are proposals.
+Status: DRAFT — all content PROVISIONAL until reviewed (see OPEN_QUESTIONS.md). `accounts.0001_initial` has been generated and was applied and tested on PostgreSQL 17 in disposable CI infrastructure only (GitHub Actions run 44167125574 (commit 2368dee): all 16 PostgreSQL constraint tests passed). It has NOT been applied or tested on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations; no other migrations exist. PostgreSQL. Names are proposals.
 Convention: every tenant-owned table has `chain_id` (FK → chain), `created_at`, `updated_at`. PKs are UUIDs (or bigint — minor, Q-detail). All timestamps `timestamptz` in UTC.
 
 ---
@@ -9,8 +9,7 @@ Convention: every tenant-owned table has `chain_id` (FK → chain), `created_at`
 
 ```
 Chain 1───* Branch
-User ───* Membership(role, branch?)          [PROVISIONAL]
-User ·····  Chain                            [OPEN (Q17, Q3): how/whether a User is tied to a Chain is NOT decided]
+User ───* Membership(role, branch?) ───* Chain   [Q17 decided: option (c); Membership implemented in P4]
 Chain 1───* Product *───* ActiveIngredient   (via ProductIngredient)
 Chain 1───* Supplier ───* ProductSupplier *─── Product
 Branch 1───* InventorySnapshot *─── 1 Product         (latest known stock)
@@ -43,7 +42,7 @@ Branch+Product 1───* Alert
 Constraint: `UNIQUE(chain_id, code)`.
 
 ### user / membership
-- `user`: id, email, password hash, is_active. **PROVISIONAL / OPEN (Q17):** whether `user` has a `chain_id` (and whether it is nullable) is NOT decided; tenancy may live only in `membership`.
+- `user`: id (bigint), email (system-wide case-insensitive unique via `Lower(email)`; `CHECK` non-empty, lower-case and printable-ASCII-only — prototype policy, see `docs/design/ACCOUNTS_USER.md`), full_name, password hash, is_active, is_staff, date_joined. **No tenant fields** (Q17 decided: option (c); see `docs/design/ACCOUNTS_USER.md`).
 - `membership`: id, user_id, chain_id, branch_id (nullable = all branches), role (`chain_admin|purchasing_manager|branch_manager|pharmacist|analyst`).
 Role set is an **assumption** (Q2). Platform admin is a Django staff flag, not a tenant role.
 
