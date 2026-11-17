@@ -1,0 +1,231 @@
+# DESIGN — `accounts.User` and tenant membership
+
+Status: **Decisions in §1 were approved by the owner on 2026-11-17 (in chat).** They are recorded here
+until formal ADRs are written in P1 Step 5. Everything not listed under "Approved decisions" remains
+PROVISIONAL (see OPEN_QUESTIONS.md). **No migration has been generated or run, and no database has been
+touched: every database-level guarantee below is DECLARED in the model but NOT YET APPLIED OR TESTED.**
+
+## 1. Approved decisions
+
+| Ref | Decision |
+|---|---|
+| Q17 | **Option (c):** `User` is a global identity with **no tenant fields**. A user's link to a chain/branch exists only through `Membership` (implemented in P4). |
+| Q18 | Email is the login identifier and is **unique system-wide, case-insensitively**, enforced in the database. |
+| ID type | `User.id` is `bigint` (`BigAutoField`). |
+| Deliverable | Design document + `User` model code + `AUTH_USER_MODEL`, **without migrations**. `Membership` code is deferred to P4. |
+| Hardening | Single normalization function; empty/`None` emails rejected; `create_user` validates format and length; DB `CHECK` constraints for non-empty and lower-case email. |
+| Email charset (prototype) | **Printable ASCII only** (`!`..`~`, 94 characters). Normalization order: NFKC → strip → lower-case → NFKC → ASCII validation. Internationalized domains are **deferred** (Q21): they must be entered explicitly as IDNA/Punycode (`xn--…`). Enforced in `UserManager`, `clean()`, `save()` **and** by a database constraint. |
+
+Still OPEN: Q3 (may a user belong to several chains?) — the schema allows it, the MVP forbids it (see §4,
+constraint 3); Q2 (final role list); Q21 (internationalized emails, deferred to P9); whether email
+verification / password reset are needed in the prototype.
+
+## 2. Why a custom User now
+`AUTH_USER_MODEL` must be set before the first `migrate` of any app; swapping it afterwards is very costly.
+`Membership` is an ordinary table and can be added later with a normal migration.
+
+## 3. `accounts.User` (implemented in code, not migrated)
+| Field | Definition | Notes |
+|---|---|---|
+| `id` | `BigAutoField(primary_key=True)` | approved: bigint |
+| `email` | `EmailField(max_length=254, unique=True)` | normalized and ASCII-validated (§3.2); `USERNAME_FIELD` |
+| `full_name` | `CharField(max_length=150, blank=True)` | |
+| `is_active` | `BooleanField(default=True)` | Django's `ModelBackend.user_can_authenticate` refuses inactive users (Django behaviour, not custom code) |
+| `is_staff` | `BooleanField(default=False)` | Django admin access only; **grants no access to tenant data** |
+| `date_joined` | `DateTimeField(auto_now_add=True)` | |
+| `password`, `last_login`, `is_superuser` | from `AbstractBaseUser` / `PermissionsMixin` | |
+
+**No** `chain`, `branch`, `role`, or tenant column exists on `User` (guarded by a test).
+
+### 3.1 Constraints (declared; PostgreSQL enforces them only once a migration is applied)
+1. `email` `unique=True` — case-sensitive unique index. Required because Django's system check `auth.E003`
+   demands the `USERNAME_FIELD` be unique; an expression-based constraint does not satisfy it.
+2. `UniqueConstraint(Lower("email"), name="accounts_user_email_ci_unique")` — case-insensitive uniqueness.
+   Kept as defence in depth (with constraints 4–5 it is logically implied, but costs only one index).
+3. `CheckConstraint(~Q(email=""), name="accounts_user_email_not_empty")` — a plain unique index would allow
+   exactly one empty email. (Logically implied by constraint 5 as well; kept for a clearer error name.)
+4. `CheckConstraint(Q(email=Lower("email")), name="accounts_user_email_is_lowercase")` — the stored value must
+   already be lower-case, so write paths that skip `save()` fail loudly. Trade-off: `loaddata` of fixtures with
+   upper-case emails fails.
+5. `CheckConstraint(TRANSLATE("email", <94 printable ASCII>, '') = '', name="accounts_user_email_printable_ascii")`
+   — the email may contain nothing but printable ASCII (no non-ASCII, spaces or control characters).
+
+**Generated SQL** (rendered offline by Django's PostgreSQL schema editor with connections disabled; the
+`E'…'` literal was decoded and compared character-by-character with the 94-character constant):
+```sql
+CREATE UNIQUE INDEX "accounts_user_email_ci_unique" ON "accounts_user" ((LOWER("email")));
+ALTER TABLE "accounts_user" ADD CONSTRAINT "accounts_user_email_not_empty"
+    CHECK (NOT ("email" = ''));
+ALTER TABLE "accounts_user" ADD CONSTRAINT "accounts_user_email_is_lowercase"
+    CHECK ("email" = (LOWER("email")));
+ALTER TABLE "accounts_user" ADD CONSTRAINT "accounts_user_email_printable_ascii"
+    CHECK (TRANSLATE("email",  E'!"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~', '') = '');
+-- column: "email" varchar(254) NOT NULL UNIQUE
+```
+The literal contains a lone `%`. This is safe: Django 5.2 executes `add_constraint` with `params=None` and
+`CREATE TABLE` with `params or None` (verified in the installed Django source), and an offline test showed
+psycopg 3 rejects a lone `%` only when parameters are passed as `()`.
+
+### 3.1.1 Why not a regex such as `^[\x21-\x7e]+$` (review result)
+What the PostgreSQL 17 documentation (section 9.7.3) says, and what it does not:
+- Escapes such as `\x21` **are** valid inside bracket expressions of AREs; `\x` consumes **any number** of hex
+  digits. For values above 127 the meaning depends on the database encoding.
+- Ranges in bracket expressions are defined "in the collating sequence", and the docs warn:
+  *"Ranges are very collating-sequence-dependent, so portable programs should avoid relying on them."*
+  **The documentation does not say that ranges are code-point based**, so a regex range is not a documented
+  guarantee. (I believe the engine uses code-point order, but that is not documented and not verified here.)
+- `^`/`$` anchor to the string by default (non-newline-sensitive). Character classes such as `[[:alpha:]]`
+  depend on the collation / `LC_CTYPE`. The pattern-matching operators do not support nondeterministic
+  collations.
+
+Conclusion: the regex is probably fine but **not provably deterministic from the documentation**, so it is not
+used. `TRANSLATE(email, <allowed set>, '') = ''` compares characters one by one: **no regex engine, no ranges,
+no character classes, no collation or locale involved.**
+
+Assumptions of the `TRANSLATE` constraint (all to be confirmed by the DB-backed tests, §6):
+1. `translate()` deletes every character of `from` that has no counterpart in `to` (`to` is empty).
+2. The column uses a **deterministic** collation (the default) so `= ''` is an exact comparison.
+3. The server encoding is valid for the stored data; with UTF8 (expected) each character is a code point.
+   Under any encoding a non-ASCII character is not in the 94-character set and is therefore rejected.
+4. PostgreSQL text cannot contain NUL, so NUL needs no explicit handling.
+5. `translate()` and `lower()` are IMMUTABLE, as required for CHECK constraints and expression indexes.
+
+Effect on `LOWER()` caveats: with ASCII-only, lower-case-only data, `LOWER()` in constraints 2 and 4 only ever
+sees ASCII lower-case characters, which no collation changes. (Locale-specific upper-casing, e.g. Turkish `i`/`I`,
+only affects the symmetric `UPPER(email) = UPPER(param)` used by `iexact`, which stays consistent on both sides.)
+This reasoning is untested.
+
+### 3.2 Application-level rules
+- **One normalization function** (`normalize_email`): NFKC → strip → lower-case → NFKC; idempotent; `None` → `""`.
+  Fullwidth characters (including `＠` and `．`) fold to ASCII and are then accepted; the Kelvin sign folds to `k`.
+- **One character validator** (`validate_email_characters`) on the normalized value:
+  non-ASCII → `ValidationError(code="email_not_ascii")` with a message telling the user to enter IDNA/Punycode;
+  spaces / control characters → `ValidationError(code="email_invalid_characters")`. The allowed set is the same
+  `PRINTABLE_ASCII` constant that the database constraint uses.
+- `UserManager.create_user/create_superuser`, `User.clean()` and `User.save()` all apply it:
+  | Entry point | Empty / `None` | Non-ASCII / space / control | Bad format / > 254 chars |
+  |---|---|---|---|
+  | `create_user`, `create_superuser` | `ValueError` | `ValidationError` | `ValidationError` |
+  | `User.save()` | `ValueError` | `ValidationError` | **not checked** (see §3.2.2); length only by the database (`varchar(254)`) |
+  | `User.clean()` | left `""` (reported by `full_clean` field validation) | `ValidationError` | not checked by `clean()` itself; checked by `full_clean()` / `clean_fields()` (see §3.2.2) |
+- `get_by_natural_key` looks up with `email__iexact` on the normalized value (used by Django's `ModelBackend`).
+- `create_superuser` requires `is_staff=True` and `is_superuser=True`.
+- Passwords use Django's hashers and the validators already in settings. No custom crypto.
+- `PermissionsMixin` brings Django `groups`/`user_permissions`. **They are not the RBAC mechanism**;
+  authorization will be `Membership.role` + scope.
+
+### 3.2.1 Punycode domains — expected behaviour
+- `user@xn--bcher-kva.de` (and `USER@XN--BCHER-KVA.DE`) is **accepted**, stored lower-cased and **verbatim**.
+- `user@bücher.de` is **rejected** with a message pointing to the Punycode form. Nothing is converted or
+  decoded automatically (Python's built-in `idna` codec implements the obsolete IDNA 2003; a correct converter
+  needs a new dependency — deferred to P9).
+- The Unicode and Punycode spellings are different strings; only the Punycode one can be created.
+- Only ASCII syntax is checked. We do **not** verify that an `xn--` label is valid Punycode/IDNA 2008, and we do
+  **not** detect homograph domains (the Punycode form of a look-alike domain is accepted).
+- The local part (before `@`) must be ASCII: `validate_email` and the character rule both reject non-ASCII.
+
+### 3.2.2 Email *syntax* validation — which layer is responsible (known limitation)
+Verified offline (no database): a direct `User(email=...).save()` checks only **non-empty + normalization +
+printable-ASCII charset**. It does **not** check email syntax or length. `user@@example.com` consists solely of
+printable ASCII, is already lower-case and non-empty, so it passes `save()` **and all four database
+constraints**; it can therefore be **stored** through `save()`, `bulk_create()`, `QuerySet.update()` and raw SQL.
+The same holds for `user@example..com`, `.user@example.com`, `user@example`, `user@`, `@example.com`,
+`no-at-sign` and `a@b@c.com`.
+
+| Layer | Syntax (`validate_email`) | Length > 254 | Status |
+|---|---|---|---|
+| `create_user` / `create_superuser` (`prepare_email`) | yes | yes (`ValidationError`) | the supported way to create accounts |
+| `full_clean()` / `clean_fields()` (Django `EmailField` validator; forms, DRF serializers) | yes | yes (`max_length`) | **must** be used by every API/UI that creates or edits emails (P3/P4) |
+| `User.clean()` on its own | no | no | only normalization + charset |
+| `User.save()` | **no** | no (database `varchar(254)` raises `DataError`) | intentional, see below |
+| Database constraints | **no** | yes (`varchar(254)`) | no syntax `CHECK` is planned (an RFC-grade pattern is large and regex semantics were rejected for portability, §3.1.1) |
+
+Why `save()` intentionally stays this way: Django's convention is that `save()` does not validate (that is
+`full_clean()`'s job); validating there would still be bypassed by `bulk_create`, `update()`, `loaddata` and raw
+SQL, so it would not be a guarantee, only a false sense of one.
+
+Rules that follow: accounts are created only through `User.objects.create_user/create_superuser` or a service
+that calls `prepare_email`; the API layer must run field validation; tests/fixtures that call `save()` directly
+must use well-formed emails. Options considered but **not implemented** (to be decided in P4): (A) keep as is
+and rely on the layers above; (B) call `validate_email` and the length check in `save()`; (C) a single account
+service (`create_account`) used by the API. Current recommendation: A now, C in P4; B adds little protection.
+A characterization test pins the current behaviour so that any future change is deliberate.
+
+### 3.3 Write paths that bypass `save()` — what protects integrity
+| Path | Calls `save()`? | Python normalization / ASCII check | Database constraints (once migrated) |
+|---|---|---|---|
+| `Model.save()` / `create_user` | yes | applied | enforced |
+| `bulk_create()` | no | **not applied** | enforced: duplicates, empty, upper-case, non-ASCII, space/control are rejected (`ignore_conflicts=True` would silently drop rows — avoid for users) |
+| `QuerySet.update()` / `bulk_update()` | no | **not applied** | enforced |
+| `loaddata` (`save_base(raw=True)`) | no | **not applied** | enforced (fixtures must use lower-case printable-ASCII emails) |
+| Raw SQL | no | not applied | enforced |
+
+Therefore: **application checks are a convenience; the database constraints are the guarantee** — once they
+have been applied and tested. `get_or_create(email="Ali@x.com")` does a case-sensitive lookup; callers must pass
+a normalized email or use `email__iexact`.
+
+## 4. `Membership` (specification only — code in P4)
+```
+User ──1───*── Membership ──*───1── Chain
+                   └──*──0..1── Branch      (NULL branch = all branches of the chain)
+```
+| Field | Definition |
+|---|---|
+| `user` | FK → `accounts.User`, `on_delete=CASCADE` |
+| `chain` | FK → `tenancy.Chain`, `on_delete=PROTECT` |
+| `branch` | FK → `tenancy.Branch`, null allowed |
+| `role` | `chain_admin` / `purchasing_manager` / `branch_manager` / `pharmacist` / `analyst` (PROVISIONAL, Q2) |
+| `is_active`, `created_at` | |
+
+Constraints (planned):
+1. Unique `(user, chain, branch)` with `nulls_distinct=False` (PostgreSQL 15+; local target is 17).
+2. `branch.chain_id == chain_id`. Django has no composite FK → enforced in the service layer + tests, and
+   optionally by a DB trigger / composite FK in SQL later.
+3. **MVP rule (Q3):** at most one *active* chain per user — service-level validation + test. Can be relaxed
+   later without a schema change.
+
+## 5. Tenant resolution (planned, P4)
+The tenant is derived **server-side** from the authenticated user's active `Membership`; never from request
+input. A user with no membership (e.g. a platform admin) resolves to *no tenant* and must receive **no**
+tenant data (deny by default, not "all"). Cross-tenant tests will cover: no membership, inactive membership,
+branch belonging to another chain, guessed object IDs.
+
+## 6. Tests
+**DB-free (written, passing):** `USERNAME_FIELD`/`REQUIRED_FIELDS`; bigint PK; `AUTH_USER_MODEL`; the four
+constraints are declared with the expected shape (the ASCII one uses `TRANSLATE`, not a regex) and no others
+exist; normalization incl. NFKC, fullwidth, Kelvin sign and idempotence; ASCII accepted; fullwidth folded to
+ASCII; Unicode local parts rejected; Unicode domains rejected with a Punycode hint; Punycode accepted verbatim;
+empty/`None`; spaces and control characters; the Python validator accepts exactly the printable-ASCII code
+points (checked for 0x01–0x2FF and selected others); `create_user`, `clean()` and `save()` reject identically
+and `save()` never reaches the database layer; a characterization test documents that direct `save()` does
+**not** validate email syntax (§3.2.2) while `create_user` and `clean_fields()` do; no tenant fields on `User`.
+
+**DB-backed — WRITTEN BUT SKIPPED BY DEFAULT, NEVER EXECUTED** (guard: `RUN_DB_CONSTRAINT_TESTS=1`, isolated
+PostgreSQL only, see Q19): server encoding is UTF8; the `TRANSLATE` expression agrees with the Python rule for
+every probed code point; informational probe of the *rejected* regex alternative; bad values (empty, upper-case,
+non-ASCII local part and domain, homoglyph, fullwidth, space, control, trailing newline, zero-width space) are
+rejected by **`bulk_create`, `QuerySet.update()` and raw SQL**; every printable ASCII character except upper-case
+letters is accepted (proves the generated literal, incl. quote, backslash, `%`); case-insensitive uniqueness and
+`iexact` lookup; Punycode domains stored verbatim and unique. Generated migration SQL must also be reviewed
+(`sqlmigrate`) before the first migration is applied.
+
+**Until those tests have been executed against an isolated PostgreSQL, the database constraints must be
+described as "declared and SQL-reviewed offline", never as "tested".**
+
+## 7. Risks
+- **Constraint ordering:** the first `makemigrations` freezes this model; review before generating it.
+- **Supabase `rls_auto_enable` function** exists in the target project. Its behaviour on new `public` tables
+  is unknown and must be understood (read-only) before any `migrate` against Supabase.
+- **Django admin / `is_staff`** can expose cross-tenant data in P4+; restrict or disable for tenant models.
+- Membership rules 2–3 are application-enforced and bypassable by direct DB writes.
+- RFC 5321 treats the local part as case-sensitive; we deliberately do not (prevents duplicate accounts).
+- **Syntactically malformed emails (e.g. `user@@example.com`) can be stored** through direct `save()` and every
+  bypass path; syntax is validated only by `create_user` and `full_clean()` / serializers (§3.2.2).
+- ASCII-only excludes legitimate internationalized addresses (accepted for the prototype; Q21, P9).
+- Homograph domains in Punycode form are accepted (not detectable here).
+- `loaddata` strictness (lower-case ASCII fixtures only).
+- The `TRANSLATE` assumptions in §3.1.1 are unverified until the DB tests run.
+
+## 8. Not done / pending
+No migration generated or run · no database access · no `Membership`/`Chain`/`Branch` code · DB-backed tests
+written but never executed · constraint SQL reviewed offline only · ADR for these decisions pending (Step 5).

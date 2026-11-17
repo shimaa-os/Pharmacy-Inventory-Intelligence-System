@@ -54,7 +54,8 @@ Answer inline; I will not decide these silently. "Default" is what I'd use if yo
 
 | # | Question | Status |
 |---|---|---|
-| Q17 | **User ↔ chain relationship.** Should `accounts.User` carry a `chain` foreign key, and should it be nullable (e.g. platform admins)? Alternative: no FK on User, tenancy only via `Membership`. | **OPEN — not decided.** Do not implement until reviewed. |
-| Q18 | Email uniqueness: case-insensitive unique (`LOWER(email)`) globally, or unique per chain? | **OPEN** (global CI-unique is the working proposal) |
+| Q17 | **User ↔ chain relationship.** Should `accounts.User` carry a `chain` foreign key, and should it be nullable (e.g. platform admins)? Alternative: no FK on User, tenancy only via `Membership`. | **DECIDED by owner 2026-11-17: option (c)** — no tenant FK on `User`; link via `Membership` only (see `docs/design/ACCOUNTS_USER.md`). ADR pending (Step 5). |
+| Q18 | Email uniqueness: case-insensitive unique (`LOWER(email)`) globally, or unique per chain? | **DECIDED by owner 2026-11-17:** system-wide, case-insensitive (`Lower(email)` DB constraint). ADR pending (Step 5). |
 | Q19 | Environment isolation: how are dev / test / production databases separated (separate Supabase projects vs local Postgres for dev/test)? | **OPEN** — tests must never run against production |
 | Q20 | Should the local-development credential in `docker-compose.yml`/CI be replaced by an environment-variable reference? | **OPEN** (compose intentionally left unchanged for now) |
+| Q21 | Internationalized (non-ASCII) email addresses and IDN domains. Prototype policy **approved by owner 2026-11-17: printable ASCII only**, IDNA/Punycode domains entered explicitly, nothing auto-converted. Revisit with a proper IDNA 2008 library, homograph handling and a display strategy. | **DEFERRED to P9** (policy approved for the prototype only). ADR pending (Step 5). |

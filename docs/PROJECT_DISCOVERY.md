@@ -39,7 +39,7 @@ Scope: **prototype on synthetic data**, not production. No external pharmacy API
 | Forecast / Coverage Result | Computed days-of-cover and reorder suggestion | Derived, reproducible |
 | Alternative Suggestion | Proposed substitute for a product, with review status | Requires pharmacist review |
 | Alert | A raised risk (low stock, stale data, etc.) | Derived from rules |
-| User / Role | Authenticated person and permissions | Relationship to chain/branch is **OPEN (Q17, Q3)** — not decided |
+| User / Role | Authenticated person and permissions | Global `User` identity (Q17 decided: option (c)); chain/branch scope only via `Membership` (P4) |
 | Batch (future) | Lot with expiry date | Modelled later, schema leaves room |
 
 ---
@@ -55,7 +55,7 @@ Scope: **prototype on synthetic data**, not production. No external pharmacy API
 | Pharmacist | One branch (or several) | View stock, **review/approve/reject alternative suggestions** |
 | Read-only Analyst | One chain | View dashboards only |
 
-Rules (all PROVISIONAL): how a user is tied to a chain is **OPEN (Q17, Q3)**. Candidate options kept for later review, none chosen: (a) `User` carries a non-null `chain` FK; (b) `User` carries a nullable `chain` FK (e.g. for platform admins); (c) no FK on `User`, tenancy only via `Membership`; (d) a user may belong to several chains. Whatever is chosen, chain isolation (NFR-01) still applies: a chain-level role must never see another chain's data. Only Pharmacist (and above, if approved) may approve alternatives. [ASSUMPTION]
+Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **decided by owner 2026-11-17: option (c)**; see `docs/design/ACCOUNTS_USER.md`). Whether one user may belong to **several** chains remains **OPEN (Q3)**; the MVP forbids it by a service-level rule. Chain isolation (NFR-01) applies regardless: a chain-level role must never see another chain's data. Only Pharmacist (and above, if approved) may approve alternatives. [ASSUMPTION]
 
 ---
 
@@ -125,7 +125,7 @@ Rules (all PROVISIONAL): how a user is tied to a chain is **OPEN (Q17, Q3)**. Ca
 
 ## 8. Assumptions (all need approval)
 
-- A1. **OPEN — not assumed (Q3, Q17):** whether a user belongs to one chain, several chains, or is linked only through memberships is undecided.
+- A1. **OPEN (Q3):** whether one user may belong to several chains is undecided; the MVP forbids it (service-level rule). Q17 is decided: option (c), link only through `Membership`.
 - A2. Branch-level data restriction is optional, chain-level is mandatory.
 - A3. Consumption is derived from `sale`-type transactions (not from reservations/orders).
 - A4. Lead time is defined per supplier (or per product-supplier) and may be missing.
