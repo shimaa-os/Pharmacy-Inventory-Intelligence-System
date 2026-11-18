@@ -20,6 +20,13 @@ uv run pytest
 ```
 Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at a production database.
 
+### Docker (local development only, not yet verified end to end)
+`docker compose up --build` starts a disposable PostgreSQL and the API (Django `runserver`, DEBUG on) on
+`127.0.0.1` only. The stack does **not** run migrations: until `migrate` is run, the database is empty and
+the app endpoints fail even though `/api/v1/health/` answers (it only checks that the database is
+reachable). Run migrations as an explicit, deliberate step against this disposable compose database only
+(`docker compose run --rm api uv run --frozen --no-dev python manage.py migrate`; the dependencies live in the image's `/app/.venv`, so a bare `python` would not find Django), never automatically and never against a shared database.
+
 ## Security notes
 - **`pharmacy_dev` is strictly a local-development / throwaway-CI credential** (used in
   `docker-compose.yml` and `.github/workflows/ci.yml` for disposable Postgres containers).
