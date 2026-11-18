@@ -27,6 +27,7 @@ jobs:
           python-version: "3.14"
       - run: uv sync --frozen
       - run: uv run ruff check .
+      - run: uv run ruff format --check .
       - name: pytest (includes PostgreSQL constraint tests)
         run: uv run pytest --junitxml=${{ runner.temp }}/pytest-report.xml
         env:
