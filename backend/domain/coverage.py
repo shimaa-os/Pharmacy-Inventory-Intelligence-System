@@ -4,7 +4,14 @@ Types only. Planned contract (P5)::
 
     estimate_coverage(inputs: CoverageInput, policy: CoveragePolicy) -> CoverageResult
 
-Result fields mirror the provisional ``forecast_result`` table in ``docs/DATABASE_DESIGN.md``.
+``CoverageResult`` carries the *computed* values of the provisional ``forecast_result`` table in
+``docs/DATABASE_DESIGN.md``: method, avg_daily_consumption, days_of_cover, risk_level,
+suggested_reorder_qty, confidence, stock_used, stock_freshness and explanation. It does NOT carry
+``stock_as_of`` or ``parameters`` (which that table keeps for reproducibility), nor the identity and
+audit columns (ids, computed_at). The input window (window_start/window_end) is carried by
+``DemandHistory`` rather than by the result. Whether the domain result should also carry
+``stock_as_of`` and ``parameters``, or the service layer adds them when it stores a result, is not
+decided here.
 Open questions: Q7 (risk thresholds, so ``CoveragePolicy`` has no defaults) and Q23 (whether a day
 without a sales record means zero sales, so ``DemandHistory`` makes no assumption).
 """
