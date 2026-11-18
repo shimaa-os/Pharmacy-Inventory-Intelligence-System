@@ -654,7 +654,7 @@ def test_db_punycode_domain_is_stored_verbatim_and_unique():
 
 @db_constraints
 @pytest.mark.django_db
-def test_full_clean_reports_a_padded_case_variant_as_a_unique_violation():
+def test_db_full_clean_reports_a_padded_case_variant_as_a_unique_violation():
     """full_clean() normalizes first, so Django's field-level uniqueness check (unique=True on
     email) compares the stored lower-case value and reports code "unique".
 
