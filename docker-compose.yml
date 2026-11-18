@@ -11,10 +11,13 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pharmacy -d pharmacy"]
+      # -h 127.0.0.1 checks over TCP: during first-time init the temporary server listens only on
+      # the Unix socket, so a socket check could report "ready" too early (audit D2).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pharmacy -d pharmacy"]
       interval: 3s
       timeout: 3s
       retries: 20
+      start_period: 10s
 
   api:
     build: ./backend
