@@ -579,9 +579,7 @@ def test_db_translate_expression_matches_the_python_rule_per_code_point():
     mismatches = []
     with connection.cursor() as cursor:
         for code in PROBE_CODE_POINTS:
-            cursor.execute(
-                "SELECT TRANSLATE(%s, %s, '') = ''", [f"a{chr(code)}b", PRINTABLE_ASCII]
-            )
+            cursor.execute("SELECT TRANSLATE(%s, %s, '') = ''", [f"a{chr(code)}b", PRINTABLE_ASCII])
             if cursor.fetchone()[0] != (0x21 <= code <= 0x7E):
                 mismatches.append(hex(code))
     assert mismatches == []
@@ -593,8 +591,17 @@ def test_db_regex_alternative_probe_informational():
     """Informational only: the constraint does NOT use a regex. Records how PostgreSQL
     interprets the rejected alternative ``^[\\x21-\\x7e]+$`` on this server."""
     pattern = r"^[\x21-\x7e]+$"
-    expected = {"a": True, "!": True, "~": True, " ": False, "\x7f": False, "é": False,
-                "ａ": False, "a\n": False, "": False}
+    expected = {
+        "a": True,
+        "!": True,
+        "~": True,
+        " ": False,
+        "\x7f": False,
+        "é": False,
+        "ａ": False,
+        "a\n": False,
+        "": False,
+    }
     with connection.cursor() as cursor:
         results = {}
         for value in expected:
