@@ -4,9 +4,11 @@ Reads the JUnit XML written by ``pytest --junitxml``. The accounts database test
 unless RUN_DB_CONSTRAINT_TESTS=1, so a missing or misspelled variable would otherwise leave CI green
 without verifying anything. This checks what actually ran, not what was configured.
 
-Scope: only testcases named ``test_db_*`` in ``tests/test_accounts_user.py``. It never inspects
-other tests, and it does not replace pytest's own pass/fail result (this step only runs after the
-pytest step succeeded, so real failures still fail the job at the pytest step).
+Scope: testcases named ``test_db_*`` in ``tests/test_accounts_user.py`` (must be present, executed
+and passed), plus any other test in that module skipped for the database-gate reason (always an
+error, so a gated test that is not named ``test_db_*`` cannot be skipped unnoticed). It never
+inspects other tests, and it does not replace pytest's own pass/fail result (this step only runs
+after the pytest step succeeded, so real failures still fail the job at the pytest step).
 
 Usage: python check_db_tests_executed.py <junit.xml>
 """
@@ -17,6 +19,9 @@ from collections import defaultdict
 
 TEST_MODULE = "test_accounts_user"
 DB_PREFIX = "test_db_"
+# Part of the skip reason of the ``db_constraints`` marker in tests/test_accounts_user.py.
+# tests/test_ci_checker.py asserts that it still matches that reason.
+GATE_SKIP_MARKER = "ISOLATED PostgreSQL"
 
 # Each of these must be present AND executed. A rename or deletion fails the check loudly, so the
 # list must be updated together with the tests.
@@ -28,6 +33,7 @@ REQUIRED = {
     "test_db_accepts_every_printable_ascii_character_except_uppercase",
     "test_db_case_insensitive_uniqueness_and_lookup",
     "test_db_punycode_domain_is_stored_verbatim_and_unique",
+    "test_db_full_clean_reports_a_padded_case_variant_as_a_unique_violation",
 }
 
 # Parametrized tests must run exactly this many cases. Keep in sync with BAD_STORED_VALUES in
@@ -46,13 +52,21 @@ def outcome(case):
     return "passed"
 
 
+def skipped_for_db_gate(case):
+    """True if the testcase was skipped with the database-gate reason (any test name)."""
+    return any(
+        child.tag == "skipped" and GATE_SKIP_MARKER in (child.get("message") or "")
+        for child in case
+    )
+
+
 def main(path):
-    cases = [
+    module_cases = [
         case
         for case in ET.parse(path).getroot().iter("testcase")
         if TEST_MODULE in (case.get("classname") or "")
-        and (case.get("name") or "").startswith(DB_PREFIX)
     ]
+    cases = [case for case in module_cases if (case.get("name") or "").startswith(DB_PREFIX)]
     by_function = defaultdict(lambda: defaultdict(int))
     for case in cases:
         function = case.get("name").split("[", 1)[0]
@@ -66,6 +80,14 @@ def main(path):
             problems.append(f"SKIPPED: {function} ({counts['skipped']} case(s))")
         if counts["failed"]:
             problems.append(f"FAILED: {function} ({counts['failed']} case(s))")
+
+    for case in module_cases:
+        name = case.get("name") or ""
+        if not name.startswith(DB_PREFIX) and skipped_for_db_gate(case):
+            problems.append(
+                f"SKIPPED (database gate): {name} is not named {DB_PREFIX}* "
+                "but was skipped for lack of PostgreSQL"
+            )
 
     for function, expected in sorted(EXPECTED_CASES.items()):
         counts = by_function.get(function)
