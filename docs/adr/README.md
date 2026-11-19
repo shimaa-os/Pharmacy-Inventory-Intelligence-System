@@ -1,7 +1,7 @@
 # Architecture Decision Records
 
 An ADR is written **only for a decision the owner has explicitly accepted**. Provisional or open
-decisions (currently Q19, Q20, Q22 and parts of Q6, Q7 and Q16; Q21 is deferred to P9) stay in
+decisions (currently Q19, Q20, Q22 and parts of Q6, Q7, Q8 and Q16; Q21 is deferred to P9) stay in
 `docs/OPEN_QUESTIONS.md` until the owner reviews them.
 
 Format of every ADR: **Status, Context, Decision, Alternatives, Consequences.**
@@ -17,3 +17,4 @@ The Status section names the date and the source of the approval.
 | [0006](0006-fixed-technology-stack.md) | Fixed technology stack | Accepted |
 | [0007](0007-p0-business-rules-and-scope.md) | P0 business rules and scope (Q1-Q16, Q23, Q24) | Accepted |
 | [0008](0008-architecture-decisions-d1-d6.md) | Architecture decisions D1-D6 | Accepted |
+| [0009](0009-branch-reporting-day.md) | Branch reporting day: how Q23 is recorded | Accepted |

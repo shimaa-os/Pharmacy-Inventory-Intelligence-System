@@ -9,6 +9,7 @@ Convention: every tenant-owned table has `chain_id` (FK → chain), `created_at`
 
 ```
 Chain 1───* Branch
+Branch 1───* BranchReportingDay                       (one per business date; Q23, ADR-0009)
 User ───* Membership(role, branch?) ───* Chain   [Q17 decided: option (c); Membership implemented in P4]
 Chain 1───* Product *───* ActiveIngredient   (via ProductIngredient)
 Chain 1───* Supplier ───* ProductSupplier *─── Product
@@ -82,7 +83,7 @@ Lead time is **missing-able** by design (data-quality defect scenario).
 | source | `synthetic|manual|import|derived` |
 | freshness_status | `fresh|stale|unknown` — materialized by service from `as_of` and chain threshold; recomputable |
 | quality_flags (text[]/jsonb) | `negative_qty`, `missing_timestamp`, `duplicate`, … |
-Rule: a UI/API consumer must treat only `fresh` as confirmed stock.
+Rule: a UI/API consumer must treat only `fresh` as confirmed stock. `as_of` measures stock freshness only; it is not a sales report (see `branch_reporting_day`).
 
 ### inventory_transaction  (append-only ledger)
 | Field | Notes |
@@ -96,6 +97,49 @@ Rule: a UI/API consumer must treat only `fresh` as confirmed stock.
 | batch_id | **nullable, reserved for future batch tracking** |
 No UPDATE/DELETE in application code; corrections = new rows.
 Indexes: `(chain_id, branch_id, product_id, occurred_at)`.
+
+### branch_reporting_day  (Q23, decided 2026-11-19, [ADR-0009](adr/0009-branch-reporting-day.md))
+Records that a branch **submitted its sales data for one business date**: one row per branch per date.
+Field names and the `source` values are suggestions that follow the conventions of this document.
+
+| Field | Notes |
+|---|---|
+| id | PK (type follows the open UUID/bigint point in section 7) |
+| chain_id | Proposal, following the tenant-owned-table convention above. If present it must equal `branch.chain_id` |
+| branch_id | FK branch |
+| business_date | The date the sales data is for. Computed in one fixed prototype timezone, `Africa/Cairo` |
+| first_received_at | When the first submission for that date arrived |
+| last_received_at | When the latest submission for that date arrived |
+| submission_count | Number of submissions received for that date (at least 1) |
+| source | Proposal: `synthetic|manual|import`, as on `inventory_snapshot` |
+Constraint: `UNIQUE(branch_id, business_date)`.
+
+Meaning of the three cases for a branch, a product and a date:
+| Case | `branch_reporting_day` row | `sale` transactions | Demand for that day |
+|---|---|---|---|
+| Reported, no sales | exists | none | **zero** |
+| Reported, with sales | exists | one or more | the net sales (Q12) |
+| Not reported | **missing** | none (a sale here is a data-quality inconsistency, see below) | **unknown**, excluded from averages |
+
+Rules (owner decisions 2026-11-19):
+- **Reporting is a sales report.** An `inventory_snapshot` alone does not count. `as_of` measures stock
+  freshness (Q5, Q22) and is separate from sales-reporting completeness.
+- **Branch level in the MVP.** A date is complete or missing for the branch as a whole. Partial
+  per-product reporting is out of scope.
+- **Sales without a reporting row** are a data-quality inconsistency: flag it and exclude that day from
+  demand-average calculations. The original `sale` transactions are kept and never deleted because of it.
+- **Late reports and corrections are accepted.** `first_received_at` and `last_received_at` are kept and
+  `submission_count` is maintained, so that what was known at a given timestamp can be evaluated where
+  applicable (for example, `first_received_at` shows whether a date was already reported at that time).
+- **One fixed timezone, `Africa/Cairo`,** for the prototype; no per-chain or per-branch timezone setting in this phase.
+- **Implementation note (DST).** `Africa/Cairo` observes daylight-saving time. `business_date` and the daily aggregation of data must use timezone-aware date boundaries, and must not assume that every day is 24 hours long.
+
+Quality flag for a sale without a reporting row (owner, 2026-11-19): it is **not** stored on `inventory_snapshot`,
+because the problem concerns sales and reporting, not stock. The design must link the data-quality issue to the
+reporting day or to the ingestion operation. That design does not exist yet and will be part of P4.
+
+Still OPEN, not decided here: how the 28-day window of Q8 counts days (calendar days or reported days) and the
+minimum number of reported days needed for confidence (both for P5).
 
 ### forecast_result  (derived, reproducible)
 | Field | Notes |
@@ -145,8 +189,9 @@ Constraint: `source ≠ candidate`; only users with pharmacist permission can ch
 
 - Tenant-consistency: child rows must share `chain_id` with parents (composite FKs `(chain_id, id)` where practical, otherwise service-level checks + tests).
 - `UNIQUE(chain_id, sku)`, `UNIQUE(chain_id, branch.code)`, `UNIQUE(branch_id, product_id)` on snapshot.
+- `UNIQUE(branch_id, business_date)` on `branch_reporting_day`; a `chain_id` on that table, if present, must equal the branch's `chain_id` (Q23).
 - Ledger is append-only (no UPDATE/DELETE grants for app role is a possible hardening step).
-- Optional RLS policy per table: `chain_id = current_setting('app.current_chain')::uuid` (D2).
+- RLS policy per table, required in P4 (D2, ADR-0008): `chain_id = current_setting('app.current_chain')::uuid` (D2).
 
 ## 4. Indexing (initial)
 - Ledger: `(chain_id, branch_id, product_id, occurred_at DESC)`.
@@ -155,10 +200,14 @@ Constraint: `source ≠ candidate`; only users with pharmacist permission can ch
 - Suggestion: `(chain_id, status)`.
 
 ## 5. Intentional Synthetic Data Defects (stored in data, detected by the system)
-Missing `as_of`; very old `as_of`; negative quantity; duplicate transactions (same `external_ref` or identical rows); transactions with future dates; unknown/unmapped product codes; branch that stops reporting; sudden spikes/outliers; zero-sales long gaps; missing lead time; inconsistent strength units. Each defect type must be traceable via `quality_flags` and covered by a test.
+Missing `as_of`; very old `as_of`; negative quantity; duplicate transactions (same `external_ref` or identical rows); transactions with future dates; unknown/unmapped product codes; sales without a reporting record (Q23); branch that stops reporting; sudden spikes/outliers; zero-sales long gaps; missing lead time; inconsistent strength units. Each defect type must be traceable and covered by a test. `quality_flags` currently exists only on `inventory_snapshot` (section 2); where the defects tied to transactions or to reporting are stored is not decided yet and will be designed in P4.
+
+Reporting-day defects (Q23, ADR-0009): *branch that stops reporting* means no `branch_reporting_day` rows after some date; *zero-sales long gaps* means reporting rows exist but no sales. A sale on a date with no reporting row is a data-quality inconsistency (flagged, day excluded from demand averages, transaction kept). Late reports are accepted (see `branch_reporting_day`). The flag for that inconsistency is not stored on `inventory_snapshot`; it must link to the reporting day or the ingestion operation (not designed yet; part of the P4 database design).
+
+Sales without a reporting record is an explicit defect type supported by the P2 defect injector. In the P2 output it appears as a Data Quality Issue tied to `branch_id` and `business_date`; it does not assume that a `branch_reporting_day` record exists for that date. It has a configured injection rate and a test that verifies it is detected. This is the representation in the P2 output only; it is not a decision about the schema or permanent storage, and the permanent storage design of defects stays in P4.
 
 ## 6. Deliberately NOT included (avoid over-engineering)
-Pricing/cost, purchase orders, patients/prescriptions, multi-warehouse, pack-size conversion, soft-delete history tables, event sourcing, partitioning (revisit if ledger grows large).
+Pricing/cost, purchase orders, patients/prescriptions, multi-warehouse, pack-size conversion, soft-delete history tables, event sourcing, partitioning (revisit if ledger grows large), per-product partial reporting status (Q23: branch-level reporting only in the MVP).
 
 ## 7. Open design points
-Global vs per-chain catalog (Q4) · UUID vs bigint PKs · whether snapshots are stored or always derived from the ledger (proposal: stored snapshot + ledger, because real systems usually report snapshots with timestamps, and derived-only would hide staleness).
+Global vs per-chain catalog (Q4) · UUID vs bigint PKs · whether snapshots are stored or always derived from the ledger (proposal: stored snapshot + ledger, because real systems usually report snapshots with timestamps, and derived-only would hide staleness) · where data-quality defects tied to transactions or to reporting are stored, including the flag for a sale without a reporting row (not on `inventory_snapshot`; linked to the reporting day or the ingestion operation; to be designed in P4) · Q8 window interpretation and the minimum reported days (P5).

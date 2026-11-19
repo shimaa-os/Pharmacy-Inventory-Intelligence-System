@@ -8,23 +8,23 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P0 — Requirements & Scope Validation
 - **Objective:** Agree on scope, roles, rules, thresholds.
-- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20, Q22 and parts of Q6, Q7 and Q16 remain OPEN).
+- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20, Q22 and parts of Q6, Q7, Q8 and Q16 remain OPEN).
 - **Dependencies:** None.
 - **Acceptance:** Every blocking question in OPEN_QUESTIONS has an answer or an explicit default; scope "out of scope" list signed off.
 - **Risks:** Unanswered domain rules (alternative criteria, thresholds) → guessed logic. Mitigation: label defaults as configurable.
 
 ## P1 — Domain Model & Architecture
 - **Objective:** Freeze the domain vocabulary, module boundaries, and project skeleton plan.
-- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007 and ADR-0008 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
+- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007, ADR-0008 and ADR-0009 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
 - **Dependencies:** P0.
 - **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
 - **Risks:** Over-design. Mitigation: only entities needed by P2–P7.
 
 ## P2 — Synthetic Data Generator
 - **Objective:** Reproducible realistic data with deliberate quality problems.
-- **Deliverables:** Generator (seeded) producing chains, branches, products, ingredients, suppliers, snapshots, transactions; defect injector; data-quality report; golden fixtures.
+- **Deliverables:** Generator (seeded) producing chains, branches, products, ingredients, suppliers, snapshots, transactions, branch reporting days (Q23, ADR-0009); defect injector (including sales without a reporting record, Q23); data-quality report; golden fixtures.
 - **Dependencies:** P1.
-- **Acceptance:** Same seed ⇒ identical output; each defect type from DATABASE_DESIGN §5 is present at configured rates; ≥2 chains generated; report counts defects; unit tests pass.
+- **Acceptance:** Same seed ⇒ identical output; each defect type from DATABASE_DESIGN §5 is present at configured rates; a reported zero-sales day, a day with no report, and sales without a reporting record can be told apart in the output, verified by a test (Q23); sales without a reporting record is an explicit defect type with a configured injection rate, appears in the P2 output as a Data Quality Issue tied to `branch_id` and `business_date` (without assuming a reporting record exists for that date), and a test verifies it is detected; this is the P2 output representation only, not a schema or permanent-storage decision (permanent storage of defects is designed in P4); ≥2 chains generated; report counts defects; unit tests pass.
 - **Risks:** Unrealistic demand patterns hide forecasting issues → include seasonality, trends, and stockouts; document generator assumptions as synthetic only.
 
 ## P3 — Basic UI Prototype
@@ -36,14 +36,14 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P4 — Database & Multi-tenancy
 - **Objective:** Real PostgreSQL schema, tenant isolation, auth, RBAC.
-- **Deliverables:** Migrations, tenant-scoped managers, auth + roles, (optional) RLS, Docker Compose (Postgres), seed loader.
+- **Deliverables:** Migrations (including `branch_reporting_day` with `UNIQUE(branch_id, business_date)` and a `chain_id`, if present, matching the branch; Q23) and the design of where data-quality defects tied to transactions or to reporting are stored, tenant-scoped managers, auth + roles, RLS (required in P4, D2, ADR-0008), Docker Compose (Postgres), seed loader (loads a branch before its reporting days).
 - **Dependencies:** P1, P2.
 - **Acceptance:** **Cross-tenant leakage test suite passes for every endpoint**; each role's allowed/denied actions tested; unscoped queries only in an allow-listed place.
 - **Risks:** Tenant leakage via ORM bypass, raw SQL, admin, or background jobs. Mitigation: lint/grep rule, tests, RLS as second layer.
 
 ## P5 — Stock Forecasting
 - **Objective:** Detect stock-out risk and estimate coverage and reorder qty.
-- **Deliverables:** Pure domain module (freshness, consumption, days of cover, risk level, reorder suggestion); service + job; `forecast_result` storage; explanation output; baseline method (e.g. moving average) documented.
+- **Deliverables:** Pure domain module (freshness, consumption from reported days only (Q23), days of cover, risk level, reorder suggestion); open for P5: how the Q8 28-day window counts days and the minimum reported days for confidence; service + job; `forecast_result` storage; explanation output; baseline method (e.g. moving average) documented.
 - **Dependencies:** P2, P4.
 - **Acceptance:** Golden-dataset tests; stale/unknown stock ⇒ low confidence and never "confirmed"; zero/sparse history handled; outliers and duplicates handled per documented rule; results reproducible.
 - **Risks:** Over-fitting on synthetic data; false confidence. Mitigation: simple baseline first, backtest harness, show confidence. ML deferred.
@@ -59,7 +59,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Objective:** Surface risks to the right people.
 - **Deliverables:** Risk dashboard by chain/branch, drill-down, alert rules (stock-out risk, stale data, data quality), acknowledgement, data-freshness indicators.
 - **Dependencies:** P5, P6.
-- **Acceptance:** Alerts reproducible from data; a branch that stops reporting raises a stale-data alert; users see only their scope; Playwright E2E for key flows.
+- **Acceptance:** Alerts reproducible from data; a branch that stops reporting (derived from `branch_reporting_day`, Q23) raises a stale-data alert; users see only their scope; Playwright E2E for key flows.
 - **Risks:** Alert fatigue. Mitigation: thresholds configurable, severity levels, dedup.
 
 ## P8 — Testing, Security & Quality
