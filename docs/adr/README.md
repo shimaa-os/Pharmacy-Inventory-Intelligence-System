@@ -19,3 +19,4 @@ The Status section names the date and the source of the approval.
 | [0008](0008-architecture-decisions-d1-d6.md) | Architecture decisions D1-D6 | Accepted |
 | [0009](0009-branch-reporting-day.md) | Branch reporting day: how Q23 is recorded | Accepted |
 | [0010](0010-dataset-size-vs-supported-scale.md) | P2 dataset size (Q9) versus supported system scale (NFR-08) | Accepted |
+| [0011](0011-p2-synthetic-data-design-decisions.md) | P2 synthetic data design: returns, stock simulation, assortment, time | Accepted |

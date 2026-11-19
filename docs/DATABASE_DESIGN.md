@@ -91,12 +91,34 @@ Rule: a UI/API consumer must treat only `fresh` as confirmed stock. `as_of` meas
 | id, chain_id, branch_id, product_id | |
 | type | `sale|receipt|adjustment|transfer_in|transfer_out|return|write_off` |
 | quantity_delta | signed |
-| occurred_at | business time (nullable/invalid in defect cases) |
-| recorded_at | system time |
+| occurred_at | business time (nullable/invalid in defect cases). In P2 daily aggregated records it is the 12:00 `Africa/Cairo` anchor of the business date, not the actual transaction time (ADR-0011) |
+| recorded_at | system time. In P2 data it is after the end of the reported business day (ADR-0011) |
 | external_ref | idempotency / dedup key (`UNIQUE(chain_id, external_ref)` where not null) |
 | batch_id | **nullable, reserved for future batch tracking** |
 No UPDATE/DELETE in application code; corrections = new rows.
 Indexes: `(chain_id, branch_id, product_id, occurred_at)`.
+
+### P2 generated data: returns, stock simulation and assortment  (ADR-0011)
+Logical output of the P2 generator. **These are not new tables**; permanent storage is decided in P4.
+- **Returns.** A P2 `return` record carries `returned_units` and `restocked_units`, with
+  `0 <= restocked_units <= returned_units`. `restocked_units` go back into available stock; the rest
+  (`returned_units - restocked_units`) are non-restockable and do not increase stock. "Restockable" is
+  used for returns; "sellable unit" (Q13, Q24) names the unit of measure and is a different concept.
+- **Stock and demand are separate.**
+  `EndingStock = OpeningStock + Receipts + RestockedUnits - SoldUnits`.
+  `NetDemand (branch, product, business date) = SoldUnits - ReturnedUnits`, counting all returned units,
+  restockable or not (Q12). The first is the inventory effect, the second is the demand signal.
+- **Opening stock.** One `adjustment` transaction per assortment pair at `period_start`, so that the
+  snapshot reconciles with the ledger.
+- **Stockouts.** Observed sales never exceed available stock; partial sales are allowed. Lost demand is
+  **not** a ledger row: it is kept in a separate ground-truth sidecar.
+- **Assortment.** Logical output with `chain_id`, `branch_id`, `product_id` and `tier`
+  (core 20% / regular 50% / tail 30% of products, available in 100% / 60% / 20% of branches; every
+  product in at least one branch; deterministic by seed). Fixed for the whole period. A missing row
+  means "not carried"; it never means "no data".
+- **Representation of the return condition in the permanent ledger.** The current `quantity_delta` is a
+  single signed number and the design has no return-condition field. How `inventory_transaction`
+  stores restockable and non-restockable units is decided in P4.
 
 ### branch_reporting_day  (Q23, decided 2026-11-19, [ADR-0009](adr/0009-branch-reporting-day.md))
 Records that a branch **submitted its sales data for one business date**: one row per branch per date.
@@ -117,17 +139,18 @@ Constraint: `UNIQUE(branch_id, business_date)`.
 Meaning of the three cases for a branch, a product and a date:
 | Case | `branch_reporting_day` row | `sale` transactions | Demand for that day |
 |---|---|---|---|
-| Reported, no sales | exists | none | **zero** |
-| Reported, with sales | exists | one or more | the net sales (Q12) |
-| Not reported | **missing** | none (a sale here is a data-quality inconsistency, see below) | **unknown**, excluded from averages |
+| Reported, no sales | exists | none | **zero** when there is also no return that day; a day with only returns has negative net demand (handled in P5, ADR-0011) |
+| Reported, with sales | exists | one or more | net demand: sold units minus returned units (Q12, ADR-0011) |
+| Not reported | **missing** | none (a sale or return here is a data-quality inconsistency, see below) | **unknown**, excluded from averages |
 
 Rules (owner decisions 2026-11-19):
 - **Reporting is a sales report.** An `inventory_snapshot` alone does not count. `as_of` measures stock
   freshness (Q5, Q22) and is separate from sales-reporting completeness.
 - **Branch level in the MVP.** A date is complete or missing for the branch as a whole. Partial
   per-product reporting is out of scope.
-- **Sales without a reporting row** are a data-quality inconsistency: flag it and exclude that day from
-  demand-average calculations. The original `sale` transactions are kept and never deleted because of it.
+- **Sales and returns without a reporting row** are a data-quality inconsistency: flag it and exclude that
+  day from demand-average calculations. The original `sale` and `return` transactions are kept and never
+  deleted because of it. Returns are part of the daily sales reporting scope (ADR-0011).
 - **Late reports and corrections are accepted.** `first_received_at` and `last_received_at` are kept and
   `submission_count` is maintained, so that what was known at a given timestamp can be evaluated where
   applicable (for example, `first_received_at` shows whether a date was already reported at that time).
@@ -202,12 +225,14 @@ Constraint: `source ≠ candidate`; only users with pharmacist permission can ch
 ## 5. Intentional Synthetic Data Defects (stored in data, detected by the system)
 Missing `as_of`; very old `as_of`; negative quantity; duplicate transactions (same `external_ref` or identical rows); transactions with future dates; unknown/unmapped product codes; sales without a reporting record (Q23); branch that stops reporting; sudden spikes/outliers; zero-sales long gaps; missing lead time; inconsistent strength units. Each defect type must be traceable and covered by a test. `quality_flags` currently exists only on `inventory_snapshot` (section 2); where the defects tied to transactions or to reporting are stored is not decided yet and will be designed in P4.
 
-Reporting-day defects (Q23, ADR-0009): *branch that stops reporting* means no `branch_reporting_day` rows after some date; *zero-sales long gaps* means reporting rows exist but no sales. A sale on a date with no reporting row is a data-quality inconsistency (flagged, day excluded from demand averages, transaction kept). Late reports are accepted (see `branch_reporting_day`). The flag for that inconsistency is not stored on `inventory_snapshot`; it must link to the reporting day or the ingestion operation (not designed yet; part of the P4 database design).
+Reporting-day defects (Q23, ADR-0009): *branch that stops reporting* means no `branch_reporting_day` rows after some date; *zero-sales long gaps* means reporting rows exist but no sales. A sale or return on a date with no reporting row is a data-quality inconsistency (flagged, day excluded from demand averages, transaction kept; returns are included by ADR-0011). Late reports are accepted (see `branch_reporting_day`). The flag for that inconsistency is not stored on `inventory_snapshot`; it must link to the reporting day or the ingestion operation (not designed yet; part of the P4 database design).
 
 Sales without a reporting record is an explicit defect type supported by the P2 defect injector. In the P2 output it appears as a Data Quality Issue tied to `branch_id` and `business_date`; it does not assume that a `branch_reporting_day` record exists for that date. It has a configured injection rate and a test that verifies it is detected. This is the representation in the P2 output only; it is not a decision about the schema or permanent storage, and the permanent storage design of defects stays in P4.
+
+A return without a reporting record is the same inconsistency and is detected like a sale (ADR-0011), but the P2 defect injector does not inject returns without a reporting record. No separate defect types are added for sales outside the assortment or for returns exceeding sales (ADR-0011); the validators detect these inconsistencies where applicable.
 
 ## 6. Deliberately NOT included (avoid over-engineering)
 Pricing/cost, purchase orders, patients/prescriptions, multi-warehouse, pack-size conversion, soft-delete history tables, event sourcing, partitioning (revisit if ledger grows large), per-product partial reporting status (Q23: branch-level reporting only in the MVP).
 
 ## 7. Open design points
-Global vs per-chain catalog (Q4) · UUID vs bigint PKs · whether snapshots are stored or always derived from the ledger (proposal: stored snapshot + ledger, because real systems usually report snapshots with timestamps, and derived-only would hide staleness) · where data-quality defects tied to transactions or to reporting are stored, including the flag for a sale without a reporting row (not on `inventory_snapshot`; linked to the reporting day or the ingestion operation; to be designed in P4) · Q8 window interpretation and the minimum reported days (P5) · P2 design (ADR-0010): how products are distributed over branches (affects which `inventory_snapshot` rows exist; it is not assumed that every branch sells every product of its chain) and the transaction granularity (daily aggregated or individual `inventory_transaction` rows).
+Global vs per-chain catalog (Q4) · UUID vs bigint PKs · whether snapshots are stored or always derived from the ledger (proposal: stored snapshot + ledger, because real systems usually report snapshots with timestamps, and derived-only would hide staleness) · where data-quality defects tied to transactions or to reporting are stored, including the flag for a sale without a reporting row (not on `inventory_snapshot`; linked to the reporting day or the ingestion operation; to be designed in P4) · Q8 window interpretation and the minimum reported days (P5) · the P2 design points left open by ADR-0010 are decided in ADR-0011 (tier-based assortment, daily aggregated transactions) · for P4: the permanent representation of the return condition (restockable and non-restockable units) and whether the assortment is stored permanently.

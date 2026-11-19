@@ -121,7 +121,8 @@ Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **d
 5. Inventory transactions are immutable; corrections are new compensating transactions.
 6. A user can only see data of their own chain (and branch scope, if restricted).
 7. Negative or impossible stock in data is flagged as a data-quality issue, not silently corrected.
-8. Sales reporting is recorded per branch and business date (`branch_reporting_day`, Q23, ADR-0009). A reported day with no sales is zero; a day with no report is unknown and is excluded from demand averages; sales on a day with no report are a data-quality inconsistency (flagged, day excluded, transactions kept). An inventory snapshot alone is not a sales report.
+8. Sales reporting is recorded per branch and business date (`branch_reporting_day`, Q23, ADR-0009). A reported day with no sales and no returns is zero (a day with only returns has negative net demand, handled in P5, ADR-0011); a day with no report is unknown and is excluded from demand averages; sales or returns on a day with no report are a data-quality inconsistency (flagged, day excluded, transactions kept; returns are included by ADR-0011). An inventory snapshot alone is not a sales report.
+9. Demand and stock are separate (Q12, ADR-0011). Net demand = sold units − returned units, counting all returned units whether or not they are restockable. Stock: EndingStock = OpeningStock + Receipts + RestockedUnits − SoldUnits, so only restockable returns increase stock. "Restockable" is not the same concept as the "sellable unit" of A5.
 
 ---
 
@@ -129,7 +130,7 @@ Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **d
 
 - A1. **OPEN (Q3):** whether one user may belong to several chains is undecided; the MVP forbids it (service-level rule). Q17 is decided: option (c), link only through `Membership`.
 - A2. Branch-level data restriction is optional, chain-level is mandatory.
-- A3. Consumption is derived from `sale`-type transactions (not from reservations/orders).
+- A3. Consumption is derived from `sale`-type transactions, net of returns (all returned units; Q12, ADR-0011), not from reservations/orders.
 - A4. Lead time is defined per supplier (or per product-supplier) and may be missing.
 - A5. Units: all quantities are in a single "sellable unit" per product (no pack/strip conversion in MVP).
 - A6. Chains have separate product catalogs unless a shared catalog is approved (Q4).
