@@ -8,7 +8,9 @@ Types only. Planned contract (P6)::
 Matching only PROPOSES candidates. Review state (pending/approved/rejected) belongs to the
 alternatives workflow in ``apps/alternatives``, not to the domain, and nothing is ever applied
 automatically: a pharmacist must review every suggestion.
-Open question Q6: the matching criteria are undecided, so ``MatchCriteria`` has no default.
+Q6 (ADR-0007, 2026-11-19): the matching rule is decided (same ingredient set, strength, dosage
+form and route; everything else excluded). Still open: who signs off pharmaceutically, and
+whether biologics or controlled drugs are excluded. ``MatchCriteria`` still has no default.
 """
 
 from dataclasses import dataclass

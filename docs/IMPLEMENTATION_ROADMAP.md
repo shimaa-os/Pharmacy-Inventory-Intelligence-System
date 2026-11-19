@@ -8,14 +8,14 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P0 — Requirements & Scope Validation
 - **Objective:** Agree on scope, roles, rules, thresholds.
-- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (each stays PROVISIONAL/OPEN until explicitly reviewed; D6 = snapshot storage, currently OPEN).
+- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20, Q22 and parts of Q6, Q7 and Q16 remain OPEN).
 - **Dependencies:** None.
 - **Acceptance:** Every blocking question in OPEN_QUESTIONS has an answer or an explicit default; scope "out of scope" list signed off.
 - **Risks:** Unanswered domain rules (alternative criteria, thresholds) → guessed logic. Mitigation: label defaults as configurable.
 
 ## P1 — Domain Model & Architecture
 - **Objective:** Freeze the domain vocabulary, module boundaries, and project skeleton plan.
-- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; D1–D6 stay PROVISIONAL, and D6 snapshot storage is still OPEN, until the owner accepts them); repo structure + CI/test conventions (docs, then a minimal skeleton).
+- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007 and ADR-0008 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
 - **Dependencies:** P0.
 - **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
 - **Risks:** Over-design. Mitigation: only entities needed by P2–P7.

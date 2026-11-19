@@ -7,12 +7,12 @@ Types only. Planned contract (P5)::
 
 ``now`` is always passed in explicitly (no clock inside the domain) so results are reproducible.
 
-PROVISIONAL SHAPE (open question Q22). Q5's provisional default ("24h fresh, >72h stale") leaves
-24-72h undefined. Q22 asks which status applies in that gap and whether there is one threshold or
-two. The types below do NOT answer that: a single ``max_age`` and the three statuses
-``fresh``/``stale``/``unknown`` are only a placeholder shape. If Q22 adds an intermediate status or
-a second threshold, ``FreshnessStatus``, ``FreshnessPolicy`` and the tests that pin them will
-change. ``FreshnessPolicy`` has no default for the same reason.
+PROVISIONAL SHAPE (open question Q22). Q5 was accepted on 2026-11-19 (ADR-0007) as "24h fresh, >72h
+stale", which leaves 24-72h undefined. Q22 asks which status applies in that gap and whether there
+is one threshold or two. The types below do NOT answer that: a single ``max_age`` and the three
+statuses ``fresh``/``stale``/``unknown`` are only a placeholder shape. If Q22 adds an intermediate
+status or a second threshold, ``FreshnessStatus``, ``FreshnessPolicy`` and the tests that pin them
+will change. ``FreshnessPolicy`` has no default for the same reason.
 """
 
 from dataclasses import dataclass
