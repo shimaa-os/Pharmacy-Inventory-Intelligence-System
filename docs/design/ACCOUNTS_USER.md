@@ -112,10 +112,11 @@ Status after CI run 44167125574 (PostgreSQL 17 service container, default config
   | Entry point | Empty / `None` | Non-ASCII / space / control | Bad format / > 254 chars |
   |---|---|---|---|
   | `create_user`, `create_superuser` | `ValueError` | `ValidationError` | `ValidationError` |
-  | `User.save()` | `ValueError` | `ValidationError` | **not checked** (see §3.2.2); length only by the database (`varchar(254)`) |
+  | `User.save()` | `ValueError` | `ValidationError` | format **not checked** (see §3.2.2); > 254 chars: `ValidationError` (since F14, also enforced by `varchar(254)`) |
   | `User.clean_fields()` (first step of `full_clean()`) | normalized first; an empty value is then reported as a blank field | normalized first; non-ASCII local parts fail the Django field validator (a non-ASCII *domain* is reported later by `clean()`) | checked by the field validators after normalization (§3.2.3) |
   | `User.clean()` | left `""` (reported by `full_clean` field validation) | `ValidationError` | not checked by `clean()` itself; checked by `full_clean()` / `clean_fields()` (see §3.2.2) |
-- `get_by_natural_key` looks up with `email__iexact` on the normalized value (used by Django's `ModelBackend`).
+- `get_by_natural_key` looks up with an **exact match** on the normalized value (used by Django's `ModelBackend`). Stored emails are already lower-case, so this equals a case-insensitive match and can use the unique index on `email` (from `unique=True`; audit F13; `email__iexact` compared `UPPER()` and could not).
+- Exception contract of `save()` (audit F14): `ValueError` only for a missing (empty) email, as in `create_user`; `ValidationError` for an over-length email or one with characters outside printable ASCII. Email syntax is not checked by `save()`.
 - `create_superuser` requires `is_staff=True` and `is_superuser=True`.
 - Passwords use Django's hashers and the validators already in settings. No custom crypto.
 - `PermissionsMixin` brings Django `groups`/`user_permissions`. **They are not the RBAC mechanism**;
@@ -133,7 +134,7 @@ Status after CI run 44167125574 (PostgreSQL 17 service container, default config
 
 ### 3.2.2 Email *syntax* validation — which layer is responsible (known limitation)
 Verified offline (no database): a direct `User(email=...).save()` checks only **non-empty + normalization +
-printable-ASCII charset**. It does **not** check email syntax or length. `user@@example.com` consists solely of
+printable-ASCII charset + length (≤ 254, since F14)**. It does **not** check email syntax. `user@@example.com` consists solely of
 printable ASCII, is already lower-case and non-empty, so it passes `save()` **and all four database
 constraints**; it can therefore be **stored** through `save()`, `bulk_create()`, `QuerySet.update()` and raw SQL.
 The same holds for `user@example..com`, `.user@example.com`, `user@example`, `user@`, `@example.com`,
@@ -144,17 +145,17 @@ The same holds for `user@example..com`, `.user@example.com`, `user@example`, `us
 | `create_user` / `create_superuser` (`prepare_email`) | yes | yes (`ValidationError`) | the supported way to create accounts |
 | `full_clean()` / `clean_fields()` (Django `EmailField` validator; normalizes first since F4, §3.2.3) | yes | yes (`max_length`) | **must** be used by every API/UI that creates or edits emails (P3/P4); forms and serializers need their own early normalization (§3.2.3) |
 | `User.clean()` on its own | no | no | only normalization + charset |
-| `User.save()` | **no** | no (database `varchar(254)` raises `DataError`) | intentional, see below |
+| `User.save()` | **no** | yes (`ValidationError`, since F14; the database `varchar(254)` is the second line) | syntax intentionally not checked, see below |
 | Database constraints | **no** | yes (`varchar(254)`) | no syntax `CHECK` is planned (an RFC-grade pattern is large and regex semantics were rejected for portability, §3.1.1) |
 
-Why `save()` intentionally stays this way: Django's convention is that `save()` does not validate (that is
+Why `save()` does not check syntax: Django's convention is that `save()` does not validate (that is
 `full_clean()`'s job); validating there would still be bypassed by `bulk_create`, `update()`, `loaddata` and raw
 SQL, so it would not be a guarantee, only a false sense of one.
 
 Rules that follow: accounts are created only through `User.objects.create_user/create_superuser` or a service
 that calls `prepare_email`; the API layer must run field validation; tests/fixtures that call `save()` directly
 must use well-formed emails. Options considered but **not implemented** (to be decided in P4): (A) keep as is
-and rely on the layers above; (B) call `validate_email` and the length check in `save()`; (C) a single account
+and rely on the layers above; (B) call `validate_email` in `save()` (the length check was added in F14); (C) a single account
 service (`create_account`) used by the API. Current recommendation: A now, C in P4; B adds little protection.
 A characterization test pins the current behaviour so that any future change is deliberate.
 
@@ -249,7 +250,7 @@ every probed code point; informational probe of the *rejected* regex alternative
 non-ASCII local part and domain, homoglyph, fullwidth, space, control, trailing newline, zero-width space) are
 rejected by **`bulk_create`, `QuerySet.update()` and raw SQL**; every printable ASCII character except upper-case
 letters is accepted (proves the generated literal, incl. quote, backslash, `%`); case-insensitive uniqueness and
-`iexact` lookup; Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was first rendered and
+case-insensitive lookup (an exact match on the normalized email since F13); Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was first rendered and
 reviewed offline; it has since been applied and these tests executed in the disposable CI database. It must still be applied and tested on an isolated PostgreSQL of its own before it is applied to any local, shared, Supabase or production database.
 
 **Wording rule:** the database constraints may be described as "verified on PostgreSQL 17 in disposable CI infrastructure (GitHub Actions run 44167125574)". They must not be described as verified on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations.
