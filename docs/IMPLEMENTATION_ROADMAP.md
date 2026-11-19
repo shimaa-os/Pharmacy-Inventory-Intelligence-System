@@ -15,16 +15,16 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P1 — Domain Model & Architecture
 - **Objective:** Freeze the domain vocabulary, module boundaries, and project skeleton plan.
-- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007, ADR-0008 and ADR-0009 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
+- **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007 to ADR-0010 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
 - **Dependencies:** P0.
 - **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
 - **Risks:** Over-design. Mitigation: only entities needed by P2–P7.
 
 ## P2 — Synthetic Data Generator
 - **Objective:** Reproducible realistic data with deliberate quality problems.
-- **Deliverables:** Generator (seeded) producing chains, branches, products, ingredients, suppliers, snapshots, transactions, branch reporting days (Q23, ADR-0009); defect injector (including sales without a reporting record, Q23); data-quality report; golden fixtures.
+- **Deliverables:** Generator (seeded; size-parameterized with no hard-coded dataset sizes; streaming output; ADR-0010) producing chains, branches, products, ingredients, suppliers, snapshots, transactions, branch reporting days (Q23, ADR-0009); defect injector (including sales without a reporting record, Q23); data-quality report; golden fixtures. Size profiles: a small seeded test fixture and the full demo set (Q9: 3 chains, 10–30 branches each, ~2,000 products per chain, 6 months of daily transactions), plus a configurable NFR-08 scale profile, which the generator accepts but does not generate by default; its full parameters (chains, history length, products per chain or in total) are set when the NFR-08 figures are confirmed (P8). Open for P2 design: how products are distributed over branches (it is not assumed that every branch sells every product of its chain) and the transaction granularity (daily aggregated or individual transactions).
 - **Dependencies:** P1.
-- **Acceptance:** Same seed ⇒ identical output; each defect type from DATABASE_DESIGN §5 is present at configured rates; a reported zero-sales day, a day with no report, and sales without a reporting record can be told apart in the output, verified by a test (Q23); sales without a reporting record is an explicit defect type with a configured injection rate, appears in the P2 output as a Data Quality Issue tied to `branch_id` and `business_date` (without assuming a reporting record exists for that date), and a test verifies it is detected; this is the P2 output representation only, not a schema or permanent-storage decision (permanent storage of defects is designed in P4); ≥2 chains generated; report counts defects; unit tests pass.
+- **Acceptance:** Same seed and configuration ⇒ identical output; parameterization and streaming are tested at a small size, without generating the full scale profile; each defect type from DATABASE_DESIGN §5 is present at configured rates; a reported zero-sales day, a day with no report, and sales without a reporting record can be told apart in the output, verified by a test (Q23); sales without a reporting record is an explicit defect type with a configured injection rate, appears in the P2 output as a Data Quality Issue tied to `branch_id` and `business_date` (without assuming a reporting record exists for that date), and a test verifies it is detected; this is the P2 output representation only, not a schema or permanent-storage decision (permanent storage of defects is designed in P4); ≥2 chains generated; report counts defects; unit tests pass.
 - **Risks:** Unrealistic demand patterns hide forecasting issues → include seasonality, trends, and stockouts; document generator assumptions as synthetic only.
 
 ## P3 — Basic UI Prototype
@@ -64,7 +64,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P8 — Testing, Security & Quality
 - **Objective:** Harden the prototype.
-- **Deliverables:** Coverage report, security review (auth, RBAC, tenant isolation, OWASP basics, dependency scan), performance check on target volumes, logging, README/runbook.
+- **Deliverables:** Coverage report, security review (auth, RBAC, tenant isolation, OWASP basics, dependency scan), performance check on the NFR-08 scale profile (ADR-0010; the measurable response-time target is defined here), logging, README/runbook.
 - **Dependencies:** P3–P7.
 - **Acceptance:** Agreed coverage on domain modules; zero known cross-tenant leaks; no secrets in repo; documented limitations; CI green.
 - **Risks:** Late discovery of structural issues → mitigated by tests starting in P2.
