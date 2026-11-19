@@ -499,6 +499,42 @@ def test_email_length_limit_applies_to_the_normalized_value(raw, expected):
         assert len(expected) <= EMAIL_MAX_LENGTH
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (EMAIL_254, EMAIL_254),  # exactly 254 after normalization: accepted
+        ("b" + EMAIL_254, None),  # 255: rejected
+        (LIGATURE_FF + EMAIL_254[1:], None),  # raw 254 grows to 255 under NFKC: rejected
+    ],
+    ids=["254-accepted", "255-rejected", "nfkc-growth-to-255-rejected"],
+)
+def test_save_applies_the_same_length_limit_as_create_user(monkeypatch, raw, expected):
+    """Audit F14: save() rejects an over-length email itself, not only the database."""
+    saved = []
+    monkeypatch.setattr(AbstractBaseUser, "save", lambda self, *a, **k: saved.append(self.email))
+    if expected is None:
+        with pytest.raises(ValidationError) as excinfo:
+            User(email=raw).save()
+        assert not isinstance(excinfo.value, ValueError)  # ValueError is only for a missing email
+        assert saved == []  # never reaches the INSERT
+    else:
+        User(email=raw).save()
+        assert saved == [expected]
+
+
+def test_get_by_natural_key_uses_an_exact_match_on_the_normalized_email(monkeypatch):
+    """Audit F13: no ``email__iexact`` (UPPER()), so the unique index on email can be used."""
+    seen = {}
+
+    def fake_get(self, *args, **kwargs):
+        seen.update(kwargs)
+        return "sentinel"
+
+    monkeypatch.setattr(UserManager, "get", fake_get, raising=False)
+    assert User.objects.get_by_natural_key("  USER@Example.COM ") == "sentinel"
+    assert seen == {"email": "user@example.com"}
+
+
 # --- full_clean(exclude=["email"]) (audit F4 review L3) -----------------------------------------
 # Excluding email skips clean_fields() for it only. Model.full_clean() still calls clean(), which
 # normalizes the email and checks that it is printable ASCII.

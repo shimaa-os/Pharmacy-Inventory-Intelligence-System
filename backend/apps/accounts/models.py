@@ -54,13 +54,18 @@ def validate_email_characters(value):
         )
 
 
+def validate_email_length(value):
+    """Reject an email longer than the column allows. ``value`` must already be normalized."""
+    if len(value) > EMAIL_MAX_LENGTH:
+        raise ValidationError(f"Email is longer than {EMAIL_MAX_LENGTH} characters.")
+
+
 def prepare_email(email):
     """Normalize and fully validate an email for account creation (no database access)."""
     email = normalize_email(email)
     if not email:
         raise ValueError("The email must be set.")
-    if len(email) > EMAIL_MAX_LENGTH:
-        raise ValidationError(f"Email is longer than {EMAIL_MAX_LENGTH} characters.")
+    validate_email_length(email)
     validate_email_characters(email)
     validate_email(email)
     return email
@@ -110,7 +115,10 @@ class UserManager(BaseUserManager):
         return self._create_user(email, password, **extra_fields)
 
     def get_by_natural_key(self, username):
-        return self.get(email__iexact=self.normalize_email(username))
+        # Exact match: stored emails are already lower-case (CHECK constraint) and the input is
+        # normalized the same way, so this equals a case-insensitive match and, unlike
+        # ``email__iexact`` (UPPER()), can use the unique index on ``email`` (audit F13).
+        return self.get(email=self.normalize_email(username))
 
 
 class User(AbstractBaseUser, PermissionsMixin):
@@ -168,9 +176,17 @@ class User(AbstractBaseUser, PermissionsMixin):
             validate_email_characters(self.email)
 
     def save(self, *args, **kwargs):
+        """Normalize the email and reject an invalid one before the INSERT/UPDATE.
+
+        Exceptions: ``ValueError`` only when the email is missing (as in ``create_user``);
+        ``ValidationError`` for an email longer than ``EMAIL_MAX_LENGTH`` or with characters
+        outside printable ASCII. Email *syntax* is not checked here (see
+        docs/design/ACCOUNTS_USER.md section 3.2.2).
+        """
         self.email = normalize_email(self.email)
         if not self.email:
             raise ValueError("The email must be set.")
+        validate_email_length(self.email)
         validate_email_characters(self.email)
         super().save(*args, **kwargs)
 

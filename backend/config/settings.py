@@ -103,6 +103,24 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
+# Minimal logging (audit F10): application loggers write to the console with a timestamp, level and
+# logger name. Only the project's own packages are configured; Django's and third-party loggers keep
+# their defaults. No files, no JSON, no extra dependencies.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "standard"},
+    },
+    "loggers": {
+        "config": {"handlers": ["console"], "level": "INFO"},
+        "apps": {"handlers": ["console"], "level": "INFO"},
+    },
+}
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Pharmacy Inventory Intelligence API",
     "VERSION": "0.1.0",
