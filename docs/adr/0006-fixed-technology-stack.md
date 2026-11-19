@@ -16,5 +16,5 @@ Other backends (for example FastAPI) were intentionally not evaluated, on the ow
 
 ## Consequences
 - The choice does **not** settle the open decisions built on top of it (D1-D6, hosting, Supabase usage).
-  Supabase as managed PostgreSQL (D4) remains PROVISIONAL.
+  Supabase as managed PostgreSQL (D4) remained PROVISIONAL when this ADR was written; it was accepted on 2026-11-19 (ADR-0008).
 - Pinned versions live in `backend/pyproject.toml` and `backend/uv.lock`, not in this ADR.

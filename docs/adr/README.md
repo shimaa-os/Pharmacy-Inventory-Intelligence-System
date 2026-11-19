@@ -1,8 +1,8 @@
 # Architecture Decision Records
 
 An ADR is written **only for a decision the owner has explicitly accepted**. Provisional or open
-decisions (D1-D6 and every open question) stay in `docs/OPEN_QUESTIONS.md` and
-`docs/ARCHITECTURE_PROPOSAL.md` section 11 until the owner reviews them.
+decisions (currently Q19, Q20 and Q22; Q21 is deferred to P9) stay in `docs/OPEN_QUESTIONS.md` until
+the owner reviews them.
 
 Format of every ADR: **Status, Context, Decision, Alternatives, Consequences.**
 The Status section names the date and the source of the approval.
@@ -15,3 +15,5 @@ The Status section names the date and the source of the approval.
 | [0004](0004-custom-user-model-bigint-id.md) | Custom `User` model before the first migration, `bigint` id | Accepted |
 | [0005](0005-framework-independent-domain.md) | Framework-independent domain package | Accepted |
 | [0006](0006-fixed-technology-stack.md) | Fixed technology stack | Accepted |
+| [0007](0007-p0-business-rules-and-scope.md) | P0 business rules and scope (Q1-Q16, Q23, Q24) | Accepted |
+| [0008](0008-architecture-decisions-d1-d6.md) | Architecture decisions D1-D6 | Accepted |
