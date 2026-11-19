@@ -60,7 +60,7 @@ Background jobs (recomputing forecasts) start as a management command / schedule
 |---|---|---|
 | Frontend (Next.js) | Rendering, forms, client-side validation, navigation, display of freshness/confidence badges | Compute coverage/forecast, enforce permissions as the only line of defense |
 | Backend API | AuthN/AuthZ, validation, orchestration, all business logic, tenant enforcement | Trust tenant/chain IDs sent by the client |
-| Database | Persistence, integrity constraints, indexes, (optional) RLS | Contain business logic beyond constraints |
+| Database | Persistence, integrity constraints, indexes, RLS (D2, added in P4) | Contain business logic beyond constraints |
 | Generator | Produce reproducible synthetic data + defect injection | Be imported by production code paths |
 
 ---
@@ -110,7 +110,7 @@ Rules: modules talk through service functions, not by reaching into each other's
 **Proposal [DECISION D1]: shared database, shared schema, `chain_id` on every tenant-owned row**, enforced in three layers:
 
 1. **Application layer (primary):** a tenant-aware base model and manager. Every query goes through `Model.objects` scoped by the current request's chain; unscoped access requires an explicit, greppable `unscoped()` call used only by admin/ops code. Tenant is set from the authenticated user in middleware, not from client input.
-2. **Database layer (defense in depth):** composite foreign keys including `chain_id` where practical (a branch row can't reference another chain's product), plus **PostgreSQL Row-Level Security** keyed on a per-request `SET app.current_chain` — recommended, can be deferred to P4/P8 if it slows the MVP **[DECISION D2]**.
+2. **Database layer (defense in depth):** composite foreign keys including `chain_id` where practical (a branch row can't reference another chain's product), plus **PostgreSQL Row-Level Security** keyed on a per-request `SET app.current_chain` — **[DECISION D2, accepted 2026-11-19: added in P4, ADR-0008]**.
 3. **Test layer (mandatory):** automated tests create two chains, then assert that for every endpoint, user A never reads/writes chain B data (including by guessing IDs). These tests run in CI from P4 onward.
 
 Alternatives considered (not recommended for MVP): schema-per-tenant (migration/ops overhead) and database-per-tenant (cost, complexity). Revisit only if a customer demands physical isolation.
@@ -158,4 +158,4 @@ Docker Compose: `db` (Postgres), `api` (Django), `web` (Next.js). Same compose r
 | D5 | Background jobs | Management command first; worker only if needed | ACCEPTED 2026-11-19 (ADR-0008) |
 | D6 | Snapshot storage | Stored snapshot (with `as_of`) plus ledger | ACCEPTED 2026-11-19 (ADR-0008) |
 
-D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0008.
+D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0009.

@@ -36,6 +36,7 @@ Scope: **prototype on synthetic data**, not production. No external pharmacy API
 | Supplier | Source of replenishment | Optional in MVP (lead time lives here) |
 | Inventory Snapshot | Latest known quantity of a product at a branch, **with timestamp** | Never assumed current without freshness check |
 | Inventory Transaction | Immutable ledger line (sale, receipt, adjustment, transfer…) | Source for consumption history |
+| Branch Reporting Day | Record that a branch submitted its sales data for one business date | Separates a reported zero-sales day from a missing day (Q23, ADR-0009) |
 | Forecast / Coverage Result | Computed days-of-cover and reorder suggestion | Derived, reproducible |
 | Alternative Suggestion | Proposed substitute for a product, with review status | Requires pharmacist review |
 | Alert | A raised risk (low stock, stale data, etc.) | Derived from rules |
@@ -61,7 +62,7 @@ Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **d
 
 ## 4. Main Workflows
 
-1. **Data ingestion (prototype):** synthetic generator → loads chains, branches, products, transactions, snapshots (with deliberate quality defects).
+1. **Data ingestion (prototype):** synthetic generator → loads chains, branches, products, transactions, snapshots, branch reporting days (with deliberate quality defects).
 2. **Stock monitoring:** system evaluates each branch-product: freshness → coverage → risk status.
 3. **Replenishment review:** manager sees at-risk products, estimated days of cover, suggested reorder quantity, and the data confidence behind it.
 4. **Alternative review:** when a product is at risk/unavailable, system proposes candidates → pharmacist approves/rejects → decision recorded with who/when.
@@ -120,6 +121,7 @@ Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **d
 5. Inventory transactions are immutable; corrections are new compensating transactions.
 6. A user can only see data of their own chain (and branch scope, if restricted).
 7. Negative or impossible stock in data is flagged as a data-quality issue, not silently corrected.
+8. Sales reporting is recorded per branch and business date (`branch_reporting_day`, Q23, ADR-0009). A reported day with no sales is zero; a day with no report is unknown and is excluded from demand averages; sales on a day with no report are a data-quality inconsistency (flagged, day excluded, transactions kept). An inventory snapshot alone is not a sales report.
 
 ---
 
