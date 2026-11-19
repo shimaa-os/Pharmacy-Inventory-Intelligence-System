@@ -39,7 +39,10 @@ def test_dataclasses_are_frozen_and_slotted(cls):
 
 @pytest.mark.parametrize("cls", POLICY_TYPES, ids=lambda c: c.__name__)
 def test_policies_have_no_default_values(cls):
-    """Business-rule values must come from the caller (open questions Q5/Q6/Q7/Q22)."""
+    """Business-rule values must come from the caller.
+
+    Q5 and Q7 are accepted in ADR-0007 (configurable per chain); parts of Q6 and Q22 are still open.
+    """
     for field in dataclasses.fields(cls):
         assert field.default is dataclasses.MISSING
         assert field.default_factory is dataclasses.MISSING
