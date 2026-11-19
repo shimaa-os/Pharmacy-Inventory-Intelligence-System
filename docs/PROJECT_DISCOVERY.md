@@ -106,7 +106,7 @@ Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **d
 | NFR-05 | **Explainability:** every risk/alternative result shows its inputs and reasoning |
 | NFR-06 | **Simplicity:** one backend service, one database; no microservices |
 | NFR-07 | **Security:** authenticated API, least-privilege roles, secrets outside repo |
-| NFR-08 | **Performance (prototype):** dashboards responsive for ~10² branches / ~10⁴ products [ASSUMPTION, Q9] |
+| NFR-08 | **Supported system scale (prototype):** dashboards responsive for ~10² branches / ~10⁴ products [ASSUMPTION, not confirmed]. Independent of the P2 synthetic dataset size (Q9). A measurable response-time target is deferred to P8, which tests performance on a separate scale profile (ADR-0010) |
 | NFR-09 | **Extensibility:** schema and modules leave room for batches/expiry and ML forecasting |
 | NFR-10 | **Observability (basic):** structured logs, request IDs |
 
