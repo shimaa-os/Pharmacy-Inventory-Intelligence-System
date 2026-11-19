@@ -158,4 +158,4 @@ Docker Compose: `db` (Postgres), `api` (Django), `web` (Next.js). Same compose r
 | D5 | Background jobs | Management command first; worker only if needed | ACCEPTED 2026-11-19 (ADR-0008) |
 | D6 | Snapshot storage | Stored snapshot (with `as_of`) plus ledger | ACCEPTED 2026-11-19 (ADR-0008) |
 
-D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0010.
+D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0011.
