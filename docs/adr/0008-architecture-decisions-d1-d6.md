@@ -6,7 +6,7 @@ each decision).
 
 ## Context
 D1-D6 in `docs/OPEN_QUESTIONS.md` and `docs/ARCHITECTURE_PROPOSAL.md` section 11 were provisional and
-unreviewed. P4 (database and multi-tenancy) and P5 depend on them.
+unreviewed.
 
 ## Decision
 - **D1 - tenancy:** one shared schema; every tenant-owned row carries `chain_id`.

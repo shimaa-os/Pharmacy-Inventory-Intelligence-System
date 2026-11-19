@@ -8,7 +8,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P0 — Requirements & Scope Validation
 - **Objective:** Agree on scope, roles, rules, thresholds.
-- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20 and Q22 remain OPEN).
+- **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20, Q22 and parts of Q6, Q7 and Q16 remain OPEN).
 - **Dependencies:** None.
 - **Acceptance:** Every blocking question in OPEN_QUESTIONS has an answer or an explicit default; scope "out of scope" list signed off.
 - **Risks:** Unanswered domain rules (alternative criteria, thresholds) → guessed logic. Mitigation: label defaults as configurable.

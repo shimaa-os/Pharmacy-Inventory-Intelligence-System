@@ -30,7 +30,7 @@ Branch+Product 1───* Alert
 | id | PK |
 | name | unique |
 | is_active | soft-disable a tenant |
-| settings (jsonb) | thresholds defaults: freshness hours, target cover days, safety days — **values need approval (Q5, Q7)** |
+| settings (jsonb) | threshold defaults: freshness hours (Q5, accepted 2026-11-19 in ADR-0007; the 24–72h status is Q22, still OPEN), target cover days (Q7, accepted in ADR-0007), safety days — **safety stock is still OPEN (Q7)** |
 
 ### branch
 | Field | Notes |

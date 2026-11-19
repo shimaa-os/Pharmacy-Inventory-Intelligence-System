@@ -1,8 +1,8 @@
 # Architecture Decision Records
 
 An ADR is written **only for a decision the owner has explicitly accepted**. Provisional or open
-decisions (currently Q19, Q20 and Q22; Q21 is deferred to P9) stay in `docs/OPEN_QUESTIONS.md` until
-the owner reviews them.
+decisions (currently Q19, Q20, Q22 and parts of Q6, Q7 and Q16; Q21 is deferred to P9) stay in
+`docs/OPEN_QUESTIONS.md` until the owner reviews them.
 
 Format of every ADR: **Status, Context, Decision, Alternatives, Consequences.**
 The Status section names the date and the source of the approval.
