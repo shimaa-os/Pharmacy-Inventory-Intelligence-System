@@ -12,8 +12,10 @@ audit columns (ids, computed_at). The input window (window_start/window_end) is 
 ``DemandHistory`` rather than by the result. Whether the domain result should also carry
 ``stock_as_of`` and ``parameters``, or the service layer adds them when it stores a result, is not
 decided here.
-Open questions: Q7 (risk thresholds, so ``CoveragePolicy`` has no defaults) and Q23 (whether a day
-without a sales record means zero sales, so ``DemandHistory`` makes no assumption).
+Decided 2026-11-19 (ADR-0007): Q7 (risk thresholds 14/7/3 days, target 30, configurable;
+``CoveragePolicy`` has no defaults) and Q23 (a day without a sales record is zero if the branch
+reported that day, unknown if it did not). ``DemandHistory`` itself still makes no assumption
+about missing days.
 """
 
 from dataclasses import dataclass

@@ -1,4 +1,6 @@
-"""Interim API authentication policy (audit finding F3). D3 (auth transport) stays PROVISIONAL.
+"""Interim API authentication policy (audit finding F3).
+
+D3 (session cookie) is accepted in ADR-0008; this is the interim policy from audit F3.
 
 Policy under test:
 * DRF authenticates with sessions only: Basic authentication is NOT enabled.
