@@ -1,10 +1,15 @@
 {
-  "config_digest": "7d5b32fbfc79a960872e8d3c20ce0bac5aeddb83cc5ac8e721bf87aa0ebca6f0",
+  "config_digest": "3c28e84323bd07df8ad1b51d174f80a7b348040a1187182b995de1e846530608",
   "files": [
     {
       "path": "assortment.csv",
       "rows": 152,
       "sha256": "ca2b6d77a374845d90f4d2a66fffd5ca4df1ca9d6407b8942d536c7312a7c021"
+    },
+    {
+      "path": "branch_reporting_days.csv",
+      "rows": 180,
+      "sha256": "a8193c5c4fa1f55bc35f361ce118cd3cb15d6db5c7f09cbcc8eae201429fd683"
     },
     {
       "path": "branches.csv",
@@ -17,9 +22,24 @@
       "sha256": "7447eb978078575db5c7580d2989b76042ee5bfb7a27eb50cdb073530bd5f675"
     },
     {
+      "path": "ground_truth/lost_demand.csv",
+      "rows": 163,
+      "sha256": "b34801fcd4cd75f54e7de0e511d40fd995e437151e51bded81ecfc40b1e40a78"
+    },
+    {
+      "path": "ground_truth/withheld_rows.csv",
+      "rows": 0,
+      "sha256": "78e94c2b4707da01b0bffc08726fd059e5488c5d3bac121746019f7a827d04c2"
+    },
+    {
       "path": "ingredients.csv",
       "rows": 30,
       "sha256": "1764c02310022ffa6524216394cc197b8fcce8c253e94872dfe13e70c5d3f1a5"
+    },
+    {
+      "path": "inventory_snapshots.csv",
+      "rows": 152,
+      "sha256": "61b88606c078a5e8a853e92c7f9c1092ab36356a32bab075f451f05adf727eb2"
     },
     {
       "path": "product_ingredients.csv",
@@ -40,6 +60,36 @@
       "path": "suppliers.csv",
       "rows": 6,
       "sha256": "22464bb6e3a292d2f3185f9bb00120afa622c208fc14afddd0fa62c53c161f53"
+    },
+    {
+      "path": "transactions/chain-01/branch-01-01.csv",
+      "rows": 179,
+      "sha256": "e0abd7f9e37d106c091952630c8fc394a178b30c38d1b36f63f9a9d83e4fcda9"
+    },
+    {
+      "path": "transactions/chain-01/branch-01-02.csv",
+      "rows": 161,
+      "sha256": "d642c110d315db455857253efd7203f392211e67c6a4fce5cd0d87a300debcd2"
+    },
+    {
+      "path": "transactions/chain-01/branch-01-03.csv",
+      "rows": 175,
+      "sha256": "d85c4b7a14b747a3c3b7edd588f5ff669cac19f261f6b76a83515017479e34c6"
+    },
+    {
+      "path": "transactions/chain-02/branch-02-01.csv",
+      "rows": 216,
+      "sha256": "e6e345d1febbbd9c4d00c31ec702f0f797343f0db2942cd777cdae7ed1783f1b"
+    },
+    {
+      "path": "transactions/chain-02/branch-02-02.csv",
+      "rows": 167,
+      "sha256": "c96c7b20b33b76f760e0cc6dd27b8f0d09dccbd17d0946d3df541e0feb40dee6"
+    },
+    {
+      "path": "transactions/chain-02/branch-02-03.csv",
+      "rows": 181,
+      "sha256": "04159b9fe66212cf71dce31cb1642448b14273f16455cfb5f1f3bd6d85cf5645"
     }
   ],
   "period": {

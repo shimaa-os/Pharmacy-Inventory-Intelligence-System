@@ -208,7 +208,9 @@ def build_catalog(config: GeneratorConfig) -> Catalog:
                 )
                 supplier = chain_suppliers[below(lead_rng, len(chain_suppliers))]
                 product_suppliers.append(
-                    ProductSupplier(product_id, supplier.supplier_id, randint(lead_rng, 2, 10))
+                    ProductSupplier(
+                        product_id, supplier.supplier_id, randint(lead_rng, *config.lead_time_days)
+                    )
                 )
 
     return Catalog(
