@@ -1,9 +1,9 @@
 # P2 implementation plan — Synthetic Data Generator & Defect Injector
 
-**Status: IMPLEMENTED; awaiting owner sign-off.** Batches A to D were implemented and merged as pull
-requests #18 to #21, and pull request #22 added acceptance tests (section 11). P2 is not signed off or
-closed. This document records the owner-approved decisions of 2026-11-20 (including the acceptance of the
-independent review's recommendations, section 2.1) and the plan built on them. Sections 1 to 10 keep the
+**Status: IMPLEMENTED; signed off by the owner on 2026-11-20.** Batches A to D were implemented and
+merged as pull requests #18 to #21, and pull request #22 added acceptance tests (section 11). This
+document records the owner-approved decisions of 2026-11-20 (including the acceptance of the independent
+review's recommendations, section 2.1) and the plan built on them. Sections 1 to 10 keep the
 plan as it was approved, with three marked updates (the return rule in section 5, the status of the
 sidecar proposal in section 4.6 and the status notes at the end of section 10); section 11 records what
 was implemented, the evidence and the differences. It is not an ADR. It does not change ADR-0005,
