@@ -2,8 +2,11 @@
 
 ## Status
 Accepted - 2026-11-20, owner approval of decisions 1 to 4 and clarifications A to E below, given during
-the P3 planning review, and of clarifications F1 to F5, given in the review of the first P3 plan draft. ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left
-open) and adds the P3 decisions. Everything under "Not decided" is **not** an owner decision.
+the P3 planning review, and of clarifications F1 to F5, given in the review of the first P3 plan draft.
+Clarifications G1 to G7, given on 2026-11-21 after the review of the measurement of the fixture data, are
+also owner decisions. ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left
+open) and adds the P3 decisions. Everything under "Measured evidence" and "Not decided" is **not** an
+owner decision.
 
 ## Context
 P3 shows stock with freshness badges before the database exists (Q11, ADR-0007: P3 before P4, on a
@@ -74,12 +77,55 @@ synthetic CSV files.
   `as_of`.
 - **F5. Negative quantities.** The UI hint for a negative quantity is deferred; it is not a P3
   requirement.
+- **G1. F2 accepted.** The default clean demo may show only fresh snapshots. P2 is not modified to
+  create stale data. The defective dataset is selected explicitly to demonstrate the stale and unknown
+  states. The Playwright smoke test uses the defective dataset and verifies all three freshness states.
+- **G2. Time constants.** The fixture profile's `reference_time` and the demo `evaluation_time` are
+  fixed constants in the settings. Consistency tests compare them with the actual P2 fixture output.
+  P3 does not reproduce P2 generator logic and does not calculate these values at run time.
+- **G3. Start-up guards and setting names.** The proposed setting names are approved.
+  `INVENTORY_DATASET=defective` is allowed only when `FRESHNESS_MODE=demo`. `FRESHNESS_MODE=demo` is
+  rejected when `DEBUG` is false.
+- **G4. Planning baseline.** The tooling, endpoints, batches and disclaimer of the P3 plan are the
+  approved planning baseline, subject to the per-batch review and approval gates, and to explicit
+  approval before any dependency is added or any implementation starts.
+- **G5. Remaining proposals.** `invalid_as_of` is the issue code for a timezone-naive `as_of`. The
+  proposed module layout is approved, subject to inspecting the existing architecture first. A
+  `create_dev_user` management command reads its password from an environment variable and refuses to
+  run when `DEBUG` is false.
+- **G6. Authentication in batch B.** Login, logout and `me` are implemented in batch B. Batch A stays
+  fully database-free. The owner's explicit approval is requested before batch B runs PostgreSQL or
+  migrations.
+- **G7. The unknown-state test.** The strategy is deterministic: the fixture profile and the seed are
+  pinned for the integration and smoke tests; the tests verify that all three freshness states are
+  present; they do not rely on unspecified random generation behavior; if a future generator change
+  removes the unknown case, the test reports that explicitly. P2 is not changed to increase the number
+  of unknown rows.
+
+### Measured evidence (results of one measurement, not decisions and not business rules)
+Measured on 2026-11-21 for the fixture profile with seed 20260401 (period 2026-04-01 to 2026-04-30). The
+details, the method and the limits are in the P3 plan, section 7.1. They describe this profile and this
+seed only.
+
+| Dataset | At the demo `evaluation_time` (2026-04-30T21:00:00Z) |
+|---|---|
+| clean (152 snapshots) | 152 fresh, 0 stale, 0 unknown |
+| defective (152 snapshots) | 97 fresh, 53 stale, 2 unknown |
+
+- The generator's `reference_time` is 2026-05-05T21:00:00Z. At that time no snapshot of either dataset is
+  fresh, which is why the demo `evaluation_time` is a separate setting (F2).
+- All 38 files of the stored P2 golden manifest matched (0 mismatches).
+- Environment: Windows, Python 3.14.10, the project environment synchronized from the existing lock file.
 
 ### Not decided (open; proposals live in the P3 plan)
-- The frontend tooling (folder, package manager, type generation, styling, test and CI jobs, the
-  Compose `web` service), the placement of the disclaimer, the endpoint list and the batch process.
-- The names of the settings, and the exact way the two default values are supplied (see the plan,
-  section 4.2).
+- The start-up checks of the plan, section 4.2, other than the two approved guards (G3).
+- Whether the response states the mode, the `evaluation_time` used, the dataset's `reference_time` and
+  the dataset selected.
+- How the unknown-state test reports a missing state (the plan proposes a failing test with an explicit
+  message), section 4.3.
+- The details of the development user: the name of the password variable, the link to one fixture chain,
+  and the cross-origin handling between Next.js and Django (batch B).
+- The start of batch A, and every dependency, which need the owner's explicit approval.
 - The Docker `Africa/Cairo` check is carried over from P2 (ADR-0012) and stays a P3 item.
 
 ## Alternatives
@@ -91,13 +137,17 @@ synthetic CSV files.
   business input.
 - **Authentication (4):** a UI-only login stub. Not chosen: the session cookie flow is the risky part
   to test early (D3).
+- **Clean demo data (G1):** changing P2 so that the clean data contains stale or unknown snapshots.
+  Not chosen: P2 stays unchanged and the defective dataset is selected explicitly.
+- **Fixture times (G2):** computing them at run time from the manifest or the generator's rules. Not
+  chosen: it would copy generator logic into P3.
 
 ## Consequences
 - The 24-72h range is `stale`, so the 72-hour threshold has no effect in P3.
 - P5 reuses the P3 freshness function instead of implementing it.
 - P3 adds an adapter that P4 replaces; the frontend-facing response shapes are the stable part.
 - Q22 is closed by this ADR. The Q5 per-chain configuration stays a P4 matter.
-- By the generator code, every snapshot of the clean dataset has the same `as_of` (the end of
-  `period_end`), so the clean dataset alone cannot show both fresh and stale stock at any single
-  evaluation time. The fresh, stale and unknown distinction needs the defective dataset (F3) or test
-  data. The plan, section 7, records this and how it is checked.
+- Every snapshot of the clean fixture dataset has the same `as_of` (measured, plan section 7.1), so the
+  clean demo shows only fresh stock, and the stale and unknown cases need the defective dataset (G1).
+- The unknown state of the defective fixture rests on 2 snapshots. The test strategy of G7 makes a
+  change in P2 visible instead of silent.
