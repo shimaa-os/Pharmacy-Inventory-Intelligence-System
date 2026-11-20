@@ -1,16 +1,22 @@
 # P2 implementation plan — Synthetic Data Generator & Defect Injector
 
-**Status: PLAN. Nothing in this plan has been implemented; batch A has not started.** This document
-records the owner-approved decisions of 2026-11-20 (including the acceptance of the independent review's
-recommendations, section 2.1) and the plan built on them. It is not an ADR. It
-does not change ADR-0005, ADR-0007, ADR-0009, ADR-0010 or ADR-0011, or decisions A3, B2 and C; where it
-adds detail, the ADRs keep their original text. Batch A needs a separate explicit owner approval.
+**Status: IMPLEMENTED; awaiting owner sign-off.** Batches A to D were implemented and merged as pull
+requests #18 to #21, and pull request #22 added acceptance tests (section 11). P2 is not signed off or
+closed. This document records the owner-approved decisions of 2026-11-20 (including the acceptance of the
+independent review's recommendations, section 2.1) and the plan built on them. Sections 1 to 10 keep the
+plan as it was approved, with three marked updates (the return rule in section 5, the status of the
+sidecar proposal in section 4.6 and the status notes at the end of section 10); section 11 records what
+was implemented, the evidence and the differences. It is not an ADR. It does not change ADR-0005,
+ADR-0007, ADR-0009, ADR-0010 or ADR-0011, or decisions A3, B2 and C; where it adds detail, the ADRs keep
+their original text. The decisions taken while implementing are recorded in
+[ADR-0012](../adr/0012-p2-implementation-decisions.md).
 
 Related documents: [ADR-0005](../adr/0005-framework-independent-domain.md),
 [ADR-0007](../adr/0007-p0-business-rules-and-scope.md),
 [ADR-0009](../adr/0009-branch-reporting-day.md),
 [ADR-0010](../adr/0010-dataset-size-vs-supported-scale.md),
 [ADR-0011](../adr/0011-p2-synthetic-data-design-decisions.md),
+[ADR-0012](../adr/0012-p2-implementation-decisions.md),
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md), [IMPLEMENTATION_ROADMAP.md](../IMPLEMENTATION_ROADMAP.md).
 
 Terms used below: **approved** = approved by the owner; **initial default** = an approved starting value
@@ -178,7 +184,8 @@ Proposal for batch C (needs explicit approval, because ADR-0011 left the sidecar
 undecided): the sidecar also holds the sales rows withheld by the zero-sales-gap defect and the clean
 values behind each injected defect, so that detectors can be checked against the truth. It also holds
 the rows that were not yet received at `reference_time` (R3). The sidecar is never loaded into a
-database by P2. Detectors that use the ground truth (the zero-sales gap detector) are **test oracles**:
+database by P2. **Status (2026-11-20): the owner approved this proposal for batch C; see ADR-0012,
+decision 6.** Detectors that use the ground truth (the zero-sales gap detector) are **test oracles**:
 they check the injector, and are not detection rules for the system, which has no ground truth in P5 or
 P7.
 
@@ -233,7 +240,7 @@ chains of 20 branches give about 67,000 pairs. These are calculated, not measure
 | Probability of a sale on a day (core / regular / tail) | 0.30 / 0.17 / 0.05 |
 | Units on a sale day (mean, core / regular / tail) | 4 / 2.5 / 1.5 |
 | Return probability | 2% of sale days |
-| Return lag and quantity limit | 0 to 14 days; total returns of a pair at most its sales of the last 14 days |
+| Return lag and quantity limit | 0 to 14 days. Each returned unit must be linked to a sale from the same branch-product pair within the preceding 14 days. |
 | Restockable share of returns | 0.70 (ADR-0011 decision 9) |
 | Replenishment review interval | 14 to 28 days, random per pair |
 | Lead time | `product_suppliers` value, else 2 to 10 days |
@@ -373,3 +380,72 @@ The criteria of `docs/IMPLEMENTATION_ROADMAP.md` (P2) and ADR-0011 apply. In add
   reviewed in that PR).
 - P4 and P5 items stay as in ADR-0011 (return condition and assortment storage; negative net demand and
   stockout-censored demand; the Q8 window).
+
+### Status of these items after the implementation (2026-11-20)
+
+- Batch A approval: batch A was implemented and merged as PR #18.
+- `tzdata` or another dependency: not needed. `ZoneInfo("Africa/Cairo")` loads on the Linux CI job
+  (`tests/datagen/test_timezone.py`), and `pyproject.toml` and `uv.lock` have not changed since the P1
+  skeleton commit. The Docker image was not checked.
+- Extra content of the ground-truth sidecar: decided, ADR-0012 decision 6.
+- Resubmissions and corrections, and any change to the defect list or rates: not done; no defect type was
+  added and no rate of section 6 changed.
+- File and module names, the UTC `Z` timestamp format and the `business_date` column: implemented as
+  proposed, except that the module layout differs in places (section 11.3). What is stored permanently
+  stays a P4 decision.
+- Fixture ingredient count and the default of `reference_time`: implemented as 30 ingredients and the end
+  of `period_end` plus 5 days (`REFERENCE_MARGIN_DAYS` in `config.py`).
+- P4 and P5 items: unchanged.
+- New, open for P5 by owner decision (ADR-0012, decision 14): seasonality and trend in the synthetic
+  demand. The P2 simulation has neither.
+
+## 11. Implementation results
+
+### 11.1 Batches and pull requests
+
+| Batch | Pull request | Merge commit |
+|---|---|---|
+| A - foundation and reference data | #18 | `014877d` |
+| B - simulation and reporting | #19 | `15d26a7` |
+| C - defects and report | #20 | `8694077` |
+| D - command and packaging | #21 | `37278fe` |
+| Acceptance tests (Q23 cases, return linkage) | #22 | `7d0d07b` |
+
+Each pull request passed the `backend` job of CI (`ruff check`, `ruff format --check`,
+`manage.py check` and the whole test suite against a PostgreSQL service, on `ubuntu-latest` with
+Python 3.14). That job does not build the Docker image.
+
+### 11.2 Evidence for the acceptance criteria of section 8
+
+| # | Criterion | Evidence |
+|---|---|---|
+| 1 | Output equals the stored SHA-256 values on Windows and on Linux CI | `tests/datagen/test_golden.py::test_output_equals_the_stored_golden_manifest` and `::test_every_listed_file_hashes_to_its_stored_sha256`. The stored values were produced on the Windows development machine; the CI job ran these tests in pull requests #18 to #22 and passed. This covers the fixture profile only, not the demo profile. |
+| 2 | No varying timestamps, absolute paths or other non-deterministic metadata in the manifests | `tests/datagen/test_golden.py::test_manifest_has_no_varying_or_machine_specific_metadata` |
+| 3 | The fixture has 152 pairs (76 per chain) and the counts of section 4.8 | `tests/datagen/test_assortment.py::test_fixture_has_152_pairs_76_per_chain_with_the_documented_tiers` |
+| 4 | A late report keeps its `business_date`; `first_received_at` is 1 to 3 days after the end of the day | `tests/datagen/test_reporting.py::test_late_reports_keep_their_business_date_and_arrive_one_to_three_days_after_the_day` |
+| 5 | Normalized strengths are used by the strength-unit detector and the tests | `tests/datagen/test_defects.py::test_equivalent_strength_units_are_not_flagged_and_a_unit_change_is` and `tests/datagen/test_catalog.py::test_strength_units_are_controlled_and_equivalent_spellings_normalize_equal` |
+| 6 | Every detector finds nothing on clean data; the clean invariants pass before injection | `tests/datagen/test_defects.py::test_no_detector_finds_anything_on_clean_data` (three seeds) and `::test_no_detector_finds_anything_on_clean_data_of_a_bigger_dataset`; the clean invariants are tested in `tests/datagen/test_simulation.py` (for example `test_stock_equation_holds_for_every_pair`); the injector only reads the clean files |
+| 7 | After injection no return is left without a reporting record, and no row is written after `reference_time` | `tests/datagen/test_defects.py::test_returns_are_never_injected_and_no_return_is_left_without_a_reporting_record`, `::test_nothing_is_recorded_after_reference_time_even_when_it_is_close_to_the_last_report` and `tests/datagen/test_reporting.py::test_rows_recorded_after_the_reference_time_are_withheld_to_the_ground_truth` |
+| 8 | No new dependency; all tests are database-free | `pyproject.toml` and `uv.lock` have no commit after the P1 skeleton commit `da51be7`. No test in `tests/datagen` uses the `django_db` mark, so pytest-django blocks database access in them, and they passed locally with an unreachable `DATABASE_URL`. CI has a PostgreSQL service, so CI alone does not show that these tests are database-free. |
+
+Pull request #22 added two tests: the one that tells apart a reported day without sales, a day without a
+report and sales without a reporting record,
+`tests/datagen/test_defects.py::test_a_reported_zero_sales_day_a_day_without_a_report_and_sales_without_a_report_differ`,
+and the one for the return rule of section 5,
+`tests/datagen/test_simulation.py::test_every_returned_unit_traces_to_a_sale_of_the_pair_within_the_lag_limit`.
+
+### 11.3 Differences from the plan as written
+
+- **Return rule (section 5):** the wording was changed by the owner (ADR-0012, decision 13). The original
+  wording was "total returns of a pair at most its sales of the last 14 days". The implementation links
+  each returned unit to a sale of the same pair; it does not enforce an aggregate cap over a 14-day
+  window.
+- **Modules (section 4.1):** the layout differs from the proposal. The detectors are in `quality.py`, and
+  `defects.py` holds the injector; `units.py`, `branch.py` and `csvio.py` were added. The command is at
+  `apps/datagen/management/commands/generate_synthetic_data.py`, as proposed.
+- **Golden manifest (section 4.4 and batch D):** no new golden file was added in batch D. The fixture's
+  `fixture_manifest.json` lists the clean files and the defect outputs; its `files` entry for
+  `data_quality_report.json` uses the number of issues as `rows`.
+- **Seasonality and trend:** not implemented; open for P5 (ADR-0012, decision 14).
+- **Measurements:** the run time and the memory of the demo profile are in ADR-0012 ("Observed
+  implementation behavior") and in the README, with their limits; they replace the estimate of section 9.
