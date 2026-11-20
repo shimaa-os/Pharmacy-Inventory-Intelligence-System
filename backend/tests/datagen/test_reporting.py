@@ -200,6 +200,18 @@ def test_the_silent_branch_list_is_part_of_the_configuration_digest(config):
         ({"own_record_minutes": (30, 24 * 60)}, "own_record_minutes"),
         ({"own_record_minutes": (0, 60)}, "own_record_minutes"),
         ({"own_record_minutes": (90, 60)}, "own_record_minutes"),
+        ({"duplicate_permille": 1001}, "duplicate_permille"),
+        ({"spike_permille": -1}, "spike_permille"),
+        ({"silent_branches_per_chain": -1}, "silent_branches_per_chain"),
+        ({"very_old_days": 0}, "very_old_days"),
+        ({"timezone": ""}, "time zone"),  # not a ConfigError of its own before
+        ({"timezone": "../etc"}, "time zone"),
+        ({"very_old_days": 4}, "very_old_days"),  # shorter than the 5-day margin
+        ({"silent_gap_days": 3}, "silent_gap_days"),  # not above the longest late delay
+        ({"spike_factor": 1}, "spike_factor"),
+        ({"spike_min_units": 30}, "spike_min_units"),  # not above the simulator cap
+        ({"max_units_per_sale_day": 40}, "spike_min_units"),  # the cap moved above it
+        ({"zero_gap_window_days": 1}, "zero_gap_window_days"),
     ],
 )
 def test_invalid_simulation_parameters_are_rejected(config, changes, message):
@@ -246,3 +258,13 @@ def test_no_report_received_before_the_reference_time_is_a_clear_config_error(co
     )
     with pytest.raises(ConfigError, match="no sales report of branch branch-01-01 was received"):
         generate(too_early, tmp_path)
+
+
+def test_very_old_days_equal_to_the_reference_margin_is_accepted_and_clean_data_has_no_issue(
+    config, tmp_path
+):
+    from apps.datagen.generator.quality import detect
+
+    edge = replace(config, very_old_days=5)  # the margin between period_end and reference_time
+    generate(edge, tmp_path)
+    assert detect(edge, tmp_path, tmp_path) == []

@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from apps.datagen.generator.config import fixture_profile
-from apps.datagen.generator.writers import generate
+from apps.datagen.generator.writers import generate_dataset
 
 GOLDEN = Path(__file__).parent / "golden" / "fixture_manifest.json"
 
@@ -22,7 +22,7 @@ GOLDEN = Path(__file__).parent / "golden" / "fixture_manifest.json"
 @pytest.fixture(scope="module")
 def generated(tmp_path_factory):
     out = tmp_path_factory.mktemp("fixture")
-    manifest = generate(fixture_profile(), out)
+    manifest = generate_dataset(fixture_profile(), out)
     return out, manifest
 
 
@@ -41,7 +41,8 @@ def test_every_listed_file_hashes_to_its_stored_sha256(generated):
     for entry in stored["files"]:
         data = (out / entry["path"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == entry["sha256"], entry["path"]
-        assert data.count(b"\n") - 1 == entry["rows"], entry["path"]  # minus the header
+        if entry["path"].endswith(".csv"):  # the JSON report lists its issue count as "rows"
+            assert data.count(b"\n") - 1 == entry["rows"], entry["path"]  # minus the header
 
 
 def test_the_output_directory_holds_exactly_the_listed_files(generated):
@@ -81,8 +82,8 @@ def test_manifest_has_no_varying_or_machine_specific_metadata(generated):
 
 
 def test_generating_twice_in_different_directories_gives_identical_files(tmp_path):
-    a = generate(fixture_profile(), tmp_path / "a")
-    b = generate(fixture_profile(), tmp_path / "b")
+    a = generate_dataset(fixture_profile(), tmp_path / "a")
+    b = generate_dataset(fixture_profile(), tmp_path / "b")
     assert a == b
 
 
@@ -90,7 +91,7 @@ def test_a_different_seed_changes_the_digests(tmp_path):
     from dataclasses import replace
 
     stored = json.loads(GOLDEN.read_text(encoding="utf-8"))
-    other = generate(replace(fixture_profile(), seed=1), tmp_path)
+    other = generate_dataset(replace(fixture_profile(), seed=1), tmp_path)
     assert other["config_digest"] != stored["config_digest"]
     assert other["files"] != stored["files"]
 
@@ -106,8 +107,8 @@ def test_output_does_not_depend_on_python_hash_randomization(hash_seed, tmp_path
     script = (
         "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
         "from apps.datagen.generator.config import fixture_profile;"
-        "from apps.datagen.generator.writers import generate;"
-        "generate(fixture_profile(), Path(sys.argv[2]))"
+        "from apps.datagen.generator.writers import generate_dataset;"
+        "generate_dataset(fixture_profile(), Path(sys.argv[2]))"
     )
     env = {**os.environ, "PYTHONHASHSEED": hash_seed}
     subprocess.run([sys.executable, "-c", script, str(backend), str(tmp_path)], check=True, env=env)

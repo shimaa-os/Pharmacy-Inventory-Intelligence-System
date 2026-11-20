@@ -1,5 +1,5 @@
 {
-  "config_digest": "3c28e84323bd07df8ad1b51d174f80a7b348040a1187182b995de1e846530608",
+  "config_digest": "fe4adfb72c9306207d986755e03ebfd12c7650fb5165e540fdcae04330039bef",
   "files": [
     {
       "path": "assortment.csv",
@@ -20,6 +20,106 @@
       "path": "chains.csv",
       "rows": 2,
       "sha256": "7447eb978078575db5c7580d2989b76042ee5bfb7a27eb50cdb073530bd5f675"
+    },
+    {
+      "path": "data_quality_issues.csv",
+      "rows": 27,
+      "sha256": "b5a62e1ecc103f2ffab4d0a790126fb7e72b64f13f8bfbb0911b338a4426d2e0"
+    },
+    {
+      "path": "data_quality_report.json",
+      "rows": 27,
+      "sha256": "1dbbec29dad7c4ff4f4c511369d30ed66de0e1f5a2e400ee80ee40d71ac27948"
+    },
+    {
+      "path": "defective/assortment.csv",
+      "rows": 152,
+      "sha256": "ca2b6d77a374845d90f4d2a66fffd5ca4df1ca9d6407b8942d536c7312a7c021"
+    },
+    {
+      "path": "defective/branch_reporting_days.csv",
+      "rows": 135,
+      "sha256": "dde7dd899434ace8d0401e065cea7a20ce9cba11153bf879d4b758ef46b3bcef"
+    },
+    {
+      "path": "defective/branches.csv",
+      "rows": 6,
+      "sha256": "40a0fd5a9cff98cabac5856e7a5bad2d269dabe40a74e21d2773296d5cd4f287"
+    },
+    {
+      "path": "defective/chains.csv",
+      "rows": 2,
+      "sha256": "7447eb978078575db5c7580d2989b76042ee5bfb7a27eb50cdb073530bd5f675"
+    },
+    {
+      "path": "defective/ingredients.csv",
+      "rows": 30,
+      "sha256": "1764c02310022ffa6524216394cc197b8fcce8c253e94872dfe13e70c5d3f1a5"
+    },
+    {
+      "path": "defective/inventory_snapshots.csv",
+      "rows": 152,
+      "sha256": "4725cd6aac526ebdfac0be2c5a2e4f486cbca900e285f9200f34047812068c5d"
+    },
+    {
+      "path": "defective/product_ingredients.csv",
+      "rows": 90,
+      "sha256": "077315e2ff5b488eea8d7f020a142c49ea3b92b2c1387d7f62cf08042c86b57f"
+    },
+    {
+      "path": "defective/product_suppliers.csv",
+      "rows": 80,
+      "sha256": "23ab25412ef54cd2632af870a2ac3b80550bd5c9e65950c38ff2bc8beccd2022"
+    },
+    {
+      "path": "defective/products.csv",
+      "rows": 80,
+      "sha256": "7690ee87719e770636646085a07c20c01d401affba3753c89a0a9ab258dfd718"
+    },
+    {
+      "path": "defective/suppliers.csv",
+      "rows": 6,
+      "sha256": "22464bb6e3a292d2f3185f9bb00120afa622c208fc14afddd0fa62c53c161f53"
+    },
+    {
+      "path": "defective/transactions/chain-01/branch-01-01.csv",
+      "rows": 180,
+      "sha256": "6492dd6c71e10d6a6376c3886535d4e50778bab8369c07cfb6471fcc134d4cf3"
+    },
+    {
+      "path": "defective/transactions/chain-01/branch-01-02.csv",
+      "rows": 161,
+      "sha256": "068fbaebda36a0e29f9ea8de2b461ac50e04e7a59c1d4e66452b863885325c99"
+    },
+    {
+      "path": "defective/transactions/chain-01/branch-01-03.csv",
+      "rows": 62,
+      "sha256": "510b9adb63a64ffae301021d9f55ad0e050476751a4a8e9a4626f17722ef3d91"
+    },
+    {
+      "path": "defective/transactions/chain-02/branch-02-01.csv",
+      "rows": 203,
+      "sha256": "71361303866fe07a4a355b3151fa9077e9406f84e722695418122c0edba6651b"
+    },
+    {
+      "path": "defective/transactions/chain-02/branch-02-02.csv",
+      "rows": 167,
+      "sha256": "421177a9f2d53b4075a5cd400cb43ecc455e5a4aaf8998014bb5e762747b00c9"
+    },
+    {
+      "path": "defective/transactions/chain-02/branch-02-03.csv",
+      "rows": 80,
+      "sha256": "1896e39a2238edcdcdc03248da757c2dc0052ebfae594da10f6b59d4d33d31ac"
+    },
+    {
+      "path": "ground_truth/defect_withheld_rows.csv",
+      "rows": 273,
+      "sha256": "939706dd8b8921a6fd9955e032977f9268a48a2836da5bc8ed03e3dad1fade31"
+    },
+    {
+      "path": "ground_truth/injected_defects.csv",
+      "rows": 25,
+      "sha256": "c9d40aa6ed828969e80e8f78e70b79536cf97671bf72b80051c2aa9e932efd48"
     },
     {
       "path": "ground_truth/lost_demand.csv",
