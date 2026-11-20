@@ -1,9 +1,11 @@
 # P3 implementation plan - Basic UI prototype
 
-**Status: DRAFT, for owner review. P3 has not started.** Sections 2, 3 and 7 record decisions the owner
-approved on 2026-11-20 ([ADR-0013](../adr/0013-p3-freshness-policy-and-data-source.md)). Everything
-marked **proposal** is not approved. Section 9 lists what needs the owner's decision before batch A.
-This document is not an ADR and changes no accepted ADR.
+**Status: DRAFT - approved planning baseline. P3 has not started.** The owner's decisions of
+2026-11-20 and 2026-11-21 are recorded in [ADR-0013](../adr/0013-p3-freshness-policy-and-data-source.md);
+sections 2 and 3 summarize them. Measured results are labelled as such (section 7.1): they come from one
+fixture profile and one seed and are not business rules. Items marked **proposal** are not approved.
+Section 11 lists what still needs the owner's decision. Implementation starts only with the owner's
+explicit approval of batch A. This document is not an ADR and changes no accepted ADR.
 
 Related documents: [ADR-0013](../adr/0013-p3-freshness-policy-and-data-source.md),
 [ADR-0005](../adr/0005-framework-independent-domain.md),
@@ -15,7 +17,8 @@ Related documents: [ADR-0013](../adr/0013-p3-freshness-policy-and-data-source.md
 [ARCHITECTURE_PROPOSAL.md](../ARCHITECTURE_PROPOSAL.md) sections 5 and 8,
 [IMPLEMENTATION_ROADMAP.md](../IMPLEMENTATION_ROADMAP.md).
 
-Terms: **approved** = approved by the owner; **proposal** = suggested here, not approved.
+Terms: **approved** = approved by the owner; **measured** = a result observed in a specific run, with its
+limits; **proposal** = suggested here, not approved.
 
 ## 1. Scope
 
@@ -50,11 +53,18 @@ advice" (Q16); the UI holds no business logic.
 | F3 | An explicit fixture source setting, default clean. The defective data only through an explicit development or demo configuration; never by default or in production |
 | F4 | Unit tests are sufficient for a future `as_of` (the P2 fixture has none) |
 | F5 | The negative-quantity UI hint is deferred; not a P3 requirement |
+| G1 | F2 accepted: the default clean demo may show only fresh snapshots; P2 is not modified to create stale data. The defective dataset is selected explicitly to show stale and unknown. The Playwright smoke test uses the defective dataset and verifies all three states |
+| G2 | The fixture profile's `reference_time` and demo `evaluation_time` are fixed constants in the settings. Consistency tests compare them with the actual P2 fixture output. P3 does not reproduce generator logic and does not calculate them at run time |
+| G3 | The setting names of section 4.2 are approved. `INVENTORY_DATASET=defective` is allowed only when `FRESHNESS_MODE=demo`; `FRESHNESS_MODE=demo` is rejected when `DEBUG` is false |
+| G4 | The tooling, endpoints, batches and disclaimer of sections 6, 7a and 8 are the approved planning baseline, subject to the per-batch review and approval gates and to explicit approval before any dependency is added or implementation starts |
+| G5 | `invalid_as_of` is the issue code for a timezone-naive `as_of`. The module layout of section 3 is approved subject to inspecting the existing architecture. A `create_dev_user` management command reads its password from an environment variable and refuses to run when `DEBUG` is false |
+| G6 | Login, logout and `me` are implemented in batch B. Batch A stays fully database-free. The owner's explicit approval is requested before batch B runs PostgreSQL or migrations |
+| G7 | The unknown-state test strategy of section 4.3: pin the fixture profile and seed; verify that all three states are present; do not rely on unspecified random behavior; report explicitly if a future generator change removes the unknown case; P2 is not changed to add unknown rows |
 
 The fixture is generated with `generate_synthetic_data --profile fixture --out synthetic_output/...`
 (git-ignored). The generator produces files only and needs no database.
 
-## 3. Architecture (decision 2) and proposed module placement
+## 3. Architecture (decision 2) and module placement
 
 ```
 backend/domain/freshness.py      the rule: assess_freshness, FreshnessIssue (stdlib only, ADR-0005)
@@ -64,7 +74,8 @@ backend/apps/inventory/          adapter, services and API; no model is added be
     api/                         serializers, views, urls (read-only)
 ```
 
-Module names are **proposals**; the approved parts are the layering and the rules in decision 2.
+The layering and the rules of decision 2 are approved. The module names are approved subject to inspecting
+the existing architecture when batch A is reviewed (G5).
 
 - The adapter returns plain typed rows (for example frozen dataclasses). The service and the views do not
   know that files exist, so a P4 database adapter replaces only `repository.py`.
@@ -106,19 +117,19 @@ needed by the P3 views and is not read.
 
 `age = evaluation_time - as_of`; exactly 24 h is `fresh`. Only `fresh` counts as confirmed stock
 (`DATABASE_DESIGN.md`). The issue code is carried in the assessment and in the API response so the
-validation problem is observable. `future_as_of` is the approved issue code; `invalid_as_of` for the
-naive case is a **proposal**.
+validation problem is observable. `future_as_of` (C) and `invalid_as_of` (G5) are the approved issue
+codes.
 
-### 4.2 Two time values and how each is obtained (decisions 3, E, F1, F2, F3)
+### 4.2 Two time values and how each is obtained (decisions 3, E, F1, F2, F3, G2, G3)
 
 | | `reference_time` | `evaluation_time` |
 |---|---|---|
 | Meaning | a property of the dataset: the instant up to which the generator received data (ADR-0011) | the instant at which freshness is evaluated |
 | Normal mode | not used for the evaluation | the server system clock, read once per request in the API layer |
-| Demo mode | the explicit P3 setting for the selected fixture profile (F1) | the explicit demo setting (F2), default: the end of the business day of the fixture's `period_end` |
+| Demo mode | the fixed P3 constant for the fixture profile (F1, G2) | the fixed demo constant (F2, G2): the end of the business day of the fixture's `period_end` |
 | Set by | server configuration only | server configuration or the clock only |
 
-Settings (all names are **proposals**; all come from environment variables, decision E):
+Settings (the names are approved, G3; all come from environment variables, decision E):
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -126,63 +137,89 @@ Settings (all names are **proposals**; all come from environment variables, deci
 | `FRESHNESS_MAX_AGE_HOURS` | the 24 h value of decision B | `24` |
 | `INVENTORY_DATA_DIR` | the directory with the P2 output | none (required) |
 | `INVENTORY_DATASET` | `clean` or `defective` (F3) | `clean` |
-| `INVENTORY_FIXTURE_REFERENCE_TIME` | the fixture's `reference_time`, ISO 8601 UTC (F1) | the value of the fixture profile |
-| `FRESHNESS_DEMO_EVALUATION_TIME` | the demo `evaluation_time`, ISO 8601 UTC (F2) | the end of the business day of the fixture's `period_end` |
+| `INVENTORY_FIXTURE_REFERENCE_TIME` | the fixture's `reference_time`, ISO 8601 UTC (F1) | `2026-05-05T21:00:00Z`, a fixed constant for the fixture profile |
+| `FRESHNESS_DEMO_EVALUATION_TIME` | the demo `evaluation_time`, ISO 8601 UTC (F2) | `2026-04-30T21:00:00Z`, a fixed constant for the fixture profile |
+
+The two constants were measured against the generator (section 7.1): they are exactly what the fixture
+profile produces. They describe the fixture profile with seed 20260401 only.
 
 How each value is obtained, exactly:
 
-- **`reference_time`.** It is not read from the manifest (the P2 manifest has no `reference_time`, and it
-  stays unchanged) and it is not computed by the API (that would repeat a generator rule outside the
-  generator). It is an explicit configured value. For the fixture profile the generator defines it as the
-  end of the `Africa/Cairo` business day of `period_end` (2026-04-30) plus 5 days
-  (`REFERENCE_MARGIN_DAYS`). I expect 2026-05-05T21:00:00Z (Cairo is UTC+3 on that date); this is
-  derived by hand and is **not yet confirmed by running the generator**. The consistency test below pins
-  it.
-- **Demo `evaluation_time`.** It is an explicit configured value, supplied as a fixed default for the
-  fixture profile (**proposal**: a constant in the settings, not computed at run time). By definition it
-  is the end of the business day of `period_end`; I expect 2026-04-30T21:00:00Z, again derived by hand
-  and pinned by the test. It is also exactly the `as_of` that the clean snapshots carry (section 7, F2).
+- **`reference_time`.** A fixed constant in the settings. It is not read from the manifest (the P2
+  manifest has no `reference_time` and stays unchanged), and P3 does not calculate it (G2): the
+  generator's rule (the end of the `Africa/Cairo` business day of `period_end` plus 5 days) stays in the
+  generator. In P3 it is metadata about the dataset and the expected value of the consistency test.
+- **Demo `evaluation_time`.** A fixed constant in the settings: the end of the business day of the
+  fixture's `period_end`. It is also the `as_of` that every clean snapshot carries (measured).
 - **Normal mode.** The clock is read in the API layer, never in the domain or the service; the service
   and the domain take the time as an argument.
+- Neither value is calculated at run time, and no generator logic or generator import is copied into P3.
 
-Start-up validation (**proposal**): an invalid or timezone-naive time stops start-up with a clear
-message; the profile named in the manifest must equal the configured profile; the demo settings are
-ignored in normal mode; `INVENTORY_DATASET=defective` is refused unless `FRESHNESS_MODE=demo`, and demo
-mode is refused when `DEBUG` is false, so the defective data and the demo time cannot be used in a
-production configuration (F3). The frontend sends no time and no dataset parameter, and the API ignores
-any it is sent.
+Start-up guards (approved, G3): `INVENTORY_DATASET=defective` is allowed only when
+`FRESHNESS_MODE=demo`, and `FRESHNESS_MODE=demo` is rejected when `DEBUG` is false. So the defective data
+and the demo time are never used by default or in a production configuration (F3). The frontend never
+overrides either time (F2).
 
-The response states the mode, the `evaluation_time` used, the dataset's `reference_time` (as metadata)
-and the dataset selected, so a screenshot or a test can be explained.
+Other start-up checks and response metadata (**proposals**, not separately approved): an invalid or
+timezone-naive time stops start-up with a clear message; the profile named in the manifest must equal the
+configured profile; the demo settings are ignored in normal mode; the API ignores any time or dataset
+parameter it is sent; the response states the mode, the `evaluation_time` used, the dataset's
+`reference_time` and the dataset selected.
 
-Tests (decisions F1 and F2):
+Tests (decisions F1, F2, G2, G7):
 
-1. **Consistency (F1).** For the selected fixture profile, the configured `reference_time` equals the
-   profile's `reference_time`, and the default demo `evaluation_time` equals the end of the business day
-   of its `period_end`. The test obtains the expected values from the generator's public configuration
-   functions; whether a test may import the generator must be checked against the isolation test of
-   `tests/datagen/test_allowlist.py` in batch A.
-2. **Deterministic rule (F2).** Pure tests with a fixed `now` for fresh, stale and unknown (section 4.1).
-3. **Dataset (F2).** On the selected demo dataset at the demo `evaluation_time`, the test counts the
-   statuses and requires at least one `fresh` and one `stale` snapshot. See section 7 for what the
-   generator code implies for each dataset.
+1. **Consistency (F1, G2).** A test generates the fixture profile with the generator (test code only,
+   into a temporary directory) and compares the constants with its actual output: the
+   `reference_time` constant equals the profile's `reference_time`, and the demo `evaluation_time`
+   constant equals the `as_of` of the clean snapshots. Whether a test may import the generator must be
+   checked against the isolation test of `tests/datagen/test_allowlist.py` in batch A.
+2. **Deterministic rule.** Pure tests with a fixed `now` for exactly 24 h, just above 24 h, missing,
+   naive, future and very old (section 4.1).
+3. **Three states without P2.** A service and API test on small CSV files written by the test itself
+   proves that fresh, stale and unknown each come out of the adapter, the service and the API,
+   independently of the generator.
+4. **Pinned fixture (G1, G7).** Section 4.3.
 
-## 5. Authentication (decision 4)
+### 4.3 The unknown-state test strategy (G7)
+
+The defective fixture has only 2 unknown snapshots (section 7.1). The strategy keeps the test
+deterministic and makes a change in P2 visible:
+
+- The integration test and the Playwright smoke test pin the fixture profile, the seed (20260401), the
+  `defective` dataset, the demo mode and the demo `evaluation_time` constant. The data is generated with
+  the existing command and an explicit `--seed 20260401`. The P2 output for this profile and seed is
+  already fixed by the golden manifest, so the test does not depend on unspecified random behavior.
+- A precondition check runs first: the `manifest.json` of the dataset must name profile `fixture` and
+  seed 20260401. A wrong dataset directory is then reported as such, not as a freshness problem.
+- Then the test requires that `fresh`, `stale` and `unknown` each appear at least once. Exact counts are
+  printed in the test output but not asserted, because they are measured results of this seed and not
+  rules.
+- If a state is missing, the test must report it explicitly: **proposal** is a failing test whose message
+  names the missing state, the pinned profile and seed, and the counts found, and says that the P2
+  output changed. It does not skip and does not pass silently.
+- P2 is not changed to add unknown rows. If the unknown case disappears, the owner decides how to
+  proceed; a change of the pinned seed or dataset needs approval.
+- Test 3 above keeps proving the three states in P3's own code whatever P2 does.
+
+## 5. Authentication (decision 4, G5, G6)
 
 - Django session authentication with one development user, as D3 decided (httpOnly session cookie,
   CSRF). DRF already uses `SessionAuthentication` only and `IsAuthenticated` by default.
-- Proposed endpoints (**proposal**): `POST /api/v1/auth/login/`, `POST /api/v1/auth/logout/`,
+- Endpoints (the approved baseline, G4): `POST /api/v1/auth/login/`, `POST /api/v1/auth/logout/`,
   `GET /api/v1/auth/me/`, plus a way for the frontend to obtain the CSRF cookie. No registration, no
-  password reset.
-- The development user is created by a development-only management command or a documented
-  `createsuperuser`-style step (**proposal**), never by a migration or fixture with a fixed password. It
-  needs a migrated database. Any database connection or migration needs the owner's explicit approval
-  when the time comes.
+  password reset. They are implemented in batch B (G6).
+- The development user is created by a `create_dev_user` management command (G5). It reads the password
+  from an environment variable and refuses to run when `DEBUG` is false. There is no migration and no
+  fixture with a fixed password. It needs a migrated database, so it belongs to batch B, and the owner's
+  explicit approval is requested before batch B runs PostgreSQL or migrations (G6). The name of the
+  password variable is a **proposal**.
+- Batch A is fully database-free (G6).
 - Roles, `Membership` and the chain scope are not built (P4). Until then the development user is tied to
-  one fixture chain by a setting (**proposal**; Q3, one chain per user). Cross-origin handling between the
-  Next.js dev server and Django (same-origin proxy or CORS) is a design point for batch B (**proposal**).
+  one fixture chain by a setting (**proposal**; Q3, one chain per user). Cross-origin handling between
+  the Next.js dev server and Django (same-origin proxy or CORS) is a design point for batch B
+  (**proposal**).
 
-## 6. API (proposal, not approved)
+## 6. API (approved planning baseline, G4)
 
 Under `/api/v1/`, read-only, JSON, with the generated OpenAPI schema and the consistent error format of
 `ARCHITECTURE_PROPOSAL.md` section 5. Every response with stock numbers carries `as_of`, `freshness`
@@ -197,38 +234,73 @@ and, when present, the issue code.
 No coverage, forecast, alert or alternative endpoint (P5 to P7). Pagination and the exact fields are
 fixed when batch A is reviewed.
 
-## 7. Findings from reading the P2 output, and the owner's decisions
+## 7. Measured evidence and the owner's decisions on the findings
 
-- **F1 (approved).** The manifest has no `reference_time` and stays unchanged. P3 has an explicit
-  configured value, verified by the consistency test (section 4.2).
-- **F2 (approved with conditions). Result of the check.** A snapshot's `as_of` is the end of the
-  business day of its branch's last received report (`branch.py`, `build_branch`). In the clean dataset
-  no branch is silent and every report arrives before `reference_time` (late reports are 1 to 3 days,
-  the margin is 5), so **every clean snapshot has the same `as_of`: the end of `period_end`**. At the
-  default demo `evaluation_time` (the end of `period_end`) every clean snapshot has age 0 and is `fresh`.
-  Because all `as_of` values are equal and there is one threshold, no evaluation time can make some of
-  them `fresh` and others `stale`. **The clean dataset therefore cannot demonstrate both.** Only the
-  defective dataset has other values: the branch that stops reporting (one per chain by default), the
-  "very old `as_of`" snapshots (2%) and the missing `as_of` snapshots (1%, `unknown`). By the generator
-  code it should give at least one stale and one unknown snapshot at the default demo time, but I
-  **could not confirm the counts by running the generator**: the Python available here has no `tzdata`
-  (`Africa/Cairo` does not load), and installing it needs the owner's approval. Batch A's dataset test
-  (section 4.2, test 3) measures it on the real fixture (seed 20260401). If the defective dataset also
-  gives no stale snapshot, that is reported as the limitation and P2 is not changed. This limitation is
-  a consequence of the approved F2 and F3, not a new decision. Open question for the owner: is it
-  accepted that the default (clean) demo shows only fresh stock, and that the stale and unknown cases
-  appear when the defective dataset is selected explicitly?
-- **F3 (approved).** The dataset is selected by an explicit setting, default clean. Defective data only
-  through an explicit development or demo configuration, never by default or in production. The
-  start-up guard in section 4.2 is a **proposal** for enforcing this.
-- **F4 (decided).** The P2 snapshots contain no future `as_of` (the P2 "future date" defect applies to
-  ledger rows). Unit tests are sufficient.
-- **F5 (decided).** The negative-quantity UI hint is deferred and is not a P3 requirement. The API
-  passes quantities as they are in the data.
+### 7.1 Measured evidence (results of one measurement; not decisions and not business rules)
 
-## 7a. Frontend tooling and process (proposal, not approved)
+These results are from the fixture profile with seed 20260401 only. They describe this dataset, they
+change if the profile, the seed or the generator changes, and they were measured once, on one machine.
 
-| Item | Proposal |
+| Item | Result |
+|---|---|
+| Profile and seed | `fixture`, 20260401 |
+| Period (inclusive) | 2026-04-01 to 2026-04-30 |
+| Generator `reference_time` | `2026-05-05T21:00:00Z` (the end of the `Africa/Cairo` business day of 2026-04-30, plus 5 days) |
+| Demo `evaluation_time` (end of the business day of `period_end`) | `2026-04-30T21:00:00Z` |
+| Golden manifest | all 38 files matched, 0 mismatches |
+| Measured on | 2026-11-21 |
+| Environment | Windows; Python 3.14.10; the project environment created from the existing lock file with `python -m uv sync --frozen` in `backend/` (uv 0.13.8; 25 packages, including `tzdata` 2026.6 in the project environment only); `uv.lock` and `pyproject.toml` unchanged |
+| Method | the fixture generated with the generator's public API (`fixture_profile()` and `generate_dataset`) into a new directory outside the repository; `inventory_snapshots.csv` of the clean dataset and of the `defective/` copy classified with the rule of section 4.1 and a 24 h limit; the measurement script is not committed |
+
+Counts (152 snapshot rows in each dataset):
+
+| Dataset | Evaluation time | fresh | stale | unknown |
+|---|---|---|---|---|
+| clean | demo `evaluation_time` (2026-04-30T21:00:00Z) | 152 | 0 | 0 |
+| clean | `reference_time` (2026-05-05T21:00:00Z) | 0 | 152 | 0 |
+| defective | demo `evaluation_time` (2026-04-30T21:00:00Z) | 97 | 53 | 2 |
+| defective | `reference_time` (2026-05-05T21:00:00Z) | 0 | 150 | 2 |
+
+What the data shows:
+
+- **Clean.** All 152 snapshots have the same `as_of`, 2026-04-30T21:00:00Z: every branch reports through
+  `period_end` and every report arrives before `reference_time`. The age is 0 h at the demo time and
+  120 h at `reference_time`. With one threshold, no evaluation time can split them.
+- **Defective.** There are 7 distinct `as_of` values:
+  - 2026-04-30T21:00:00Z for 97 snapshots (fresh at the demo time);
+  - 2026-04-06T22:00:00Z for 25 and 2026-04-10T22:00:00Z for 25: the two stopped branches
+    (`branch-01-03` and `branch-02-03`), all of whose snapshots are stale;
+  - 2026-03-07, 2026-03-09 and 2026-03-23 (21:00:00Z), one snapshot each, from the "very old `as_of`"
+    defect, up to 1,296 h old;
+  - an empty `as_of` for 2 snapshots (the "missing `as_of`" defect), which are `unknown`.
+- Per branch at the demo time: `branch-01-01` 25 fresh, 1 stale, 1 unknown; `branch-01-02` 23 fresh,
+  1 stale; `branch-01-03` 25 stale; `branch-02-01` 28 fresh, 1 stale, 1 unknown; `branch-02-02`
+  21 fresh; `branch-02-03` 25 stale.
+- Neither dataset has a future or a timezone-naive `as_of` (F4).
+- Limits: one profile, one seed, one machine (Windows; not measured on Linux, where CI runs the golden
+  test). The unknown state rests on 2 snapshots (1.3%).
+
+### 7.2 The owner's decisions on the findings
+
+- **F1.** The manifest has no `reference_time` and stays unchanged. P3 has a fixed constant (G2),
+  verified by the consistency test (section 4.2).
+- **F2 and G1.** The clean demo may show only fresh snapshots. P2 is not changed. Stale and unknown are
+  demonstrated with the defective dataset, selected explicitly, and the Playwright smoke test verifies
+  all three states on it. The condition of F2 (at least one fresh and one stale snapshot) is met on the
+  measured data (97 fresh, 53 stale).
+- **F3 and G3.** The dataset is selected by an explicit setting, default clean. The defective data is
+  allowed only in demo mode, and demo mode is rejected when `DEBUG` is false.
+- **F4.** Unit tests are sufficient for a future `as_of`.
+- **F5.** The negative-quantity UI hint is deferred; the API passes quantities as they are in the data.
+- **G7.** The unknown-state test strategy of section 4.3.
+
+## 7a. Frontend tooling and process (approved planning baseline, G4)
+
+The owner approved this table as the planning baseline on 2026-11-21. It stays subject to the per-batch
+review and approval gates. Nothing is implemented before the owner approves batch A, and every new
+dependency, tool and CI job needs the owner's explicit approval before it is added.
+
+| Item | Baseline |
 |---|---|
 | Folder | `frontend/` |
 | Runtime and package manager | Node LTS with npm; `package-lock.json` committed; exact versions pinned and checked when batch B starts |
@@ -236,61 +308,60 @@ fixed when batch A is reviewed.
 | API types | `openapi-typescript` for types only, plus a small `fetch` wrapper; the OpenAPI schema file is committed and CI fails if schema or types drift from the backend |
 | Styling | plain CSS Modules, no UI library |
 | UI strings | one strings module, English only (Q10) |
-| Tests | a Playwright smoke test; no unit-test framework in P3 |
+| Tests | a Playwright smoke test on the pinned defective fixture (section 4.3) that verifies the fresh, stale and unknown states; no unit-test framework in P3 |
 | CI | a `frontend` job (lint, typecheck, build, drift check) and a job that runs the smoke test against the running backend and frontend |
 | Docker | a `web` service in Compose (`ARCHITECTURE_PROPOSAL.md` section 10) and the `Africa/Cairo` check on the API image |
 | Disclaimer | one component in the shared layout footer, shown on every page |
 
-Every new dependency, tool and CI job needs the owner's approval before it is added.
-
-## 8. Batches (proposal) and gates
+## 8. Batches (approved planning baseline, G4, G6) and gates
 
 Gates for every PR, as in P2: implement (unstaged), independent read-only review, commit, push and PR,
 CI check, merge. Each step needs the owner's explicit go-ahead.
 
 | Batch | Content | Database |
 |---|---|---|
-| A - backend read API | `assess_freshness` and its tests (the types and the pinned tests change); the file repository adapter; services; read-only endpoints; settings and start-up validation; the OpenAPI schema; the no-generator-import test | none for freshness and the adapter; the auth endpoints need the user table |
-| B - frontend skeleton and login | `frontend/`, type generation, the strings module, the session login flow and CSRF handling | needs the migrated database for the development user |
+| A - backend read API | `assess_freshness` and its tests (the types and the pinned tests change); the file repository adapter; services; read-only endpoints for branches, products and snapshots; settings and start-up guards; the OpenAPI schema; the no-generator-import test; the consistency tests | **none: fully database-free** (G6) |
+| B - frontend skeleton and login | `frontend/`, type generation, the strings module, login, logout and `me`, the CSRF handling, the `create_dev_user` command | needs PostgreSQL and `migrate` (the existing migrations only) for the development user: **the owner's explicit approval is requested before it runs** (G6) |
 | C - views | branch and product list, stock view with freshness badges, empty and error states, the disclaimer | none |
-| D - tests, CI, Docker | Playwright smoke test, CI jobs, the Compose `web` service, the `Africa/Cairo` check, the README section | the smoke test needs the database |
-
-Batch A can be done and tested without a database apart from the login endpoints; those can move to
-batch B if the owner prefers to keep A database-free.
+| D - tests, CI, Docker | Playwright smoke test on the pinned defective fixture, CI jobs, the Compose `web` service, the `Africa/Cairo` check, the README section | the smoke test needs the database (approval at that time) |
 
 ## 9. Acceptance criteria for P3
 
 From the roadmap and ADR-0013:
 
-1. Stale and unknown data are visibly distinguished from fresh (see F2 for how this is shown in demo mode).
+1. Stale and unknown data are visibly distinguished from fresh. In the demo this is shown with the
+   defective dataset, selected explicitly (G1).
 2. No business logic in the UI: the badge is rendered from the `freshness` field; the frontend contains no
    threshold, no time arithmetic and no way to send an evaluation time.
-3. The freshness rule matches section 4.1 in unit tests: 24 h exactly, just above 24 h, missing, naive,
-   future, and a very old value; all pure and database-free.
-4. The evaluation time follows section 4.2 and is deterministic in tests; the response states the mode,
-   the `evaluation_time` used, the dataset's `reference_time` and the dataset selected. The frontend
-   cannot override any of them.
+3. The freshness rule matches section 4.1 in unit tests: 24 h exactly, just above 24 h, missing, naive
+   (`invalid_as_of`), future (`future_as_of`) and a very old value; all pure and database-free.
+4. The evaluation time follows section 4.2 and is deterministic in tests; the frontend cannot override
+   either time.
 5. Nothing under `apps/inventory` imports the generator, and the generator is still imported only by its
    command (static test).
 6. No product or inventory model and no migration other than those the P1 skeleton already has.
-7. A Playwright smoke test passes: login, branch and product list, stock view with the badges, an empty
-   state and an error state.
+7. A Playwright smoke test passes on the pinned defective fixture: login, branch and product list, stock
+   view with the fresh, stale and unknown badges verified, an empty state and an error state.
 8. The OpenAPI schema generates without warnings (the existing test) and the generated types match it.
 9. `Africa/Cairo` is verified in the Docker image (ADR-0012), as an environment/runtime item.
 10. All existing tests and CI jobs still pass; the P2 golden files, the P2 manifest and the generator are
     unchanged.
-11. The consistency test passes: the configured `reference_time` and the default demo `evaluation_time`
-    match the selected fixture profile (F1).
-12. On the selected demo dataset the demo `evaluation_time` yields at least one `fresh` and one `stale`
-    snapshot, or the limitation is reported to the owner and P2 is not changed (F2).
-13. The default dataset is clean, and the defective dataset cannot be selected by default or in a
-    production configuration (F3).
+11. The consistency test passes: the fixed constants match the actual P2 fixture output (F1, G2).
+12. The pinned fixture test (section 4.3) finds fresh, stale and unknown on the defective dataset, or
+    reports explicitly which state is missing; P2 is not changed (F2, G7). Measured on 2026-11-21:
+    97 fresh, 53 stale, 2 unknown (section 7.1).
+13. The default dataset is clean, and the defective dataset cannot be selected by default or when demo
+    mode is not allowed (F3, G3).
+14. Batch A needs no database (G6).
 
 ## 10. Risks
 
-- **The default (clean) demo shows only fresh stock (F2).** Every clean snapshot has the same `as_of`.
-  Mitigation: select the defective dataset explicitly for the stale and unknown cases, and the
-  dataset test in batch A.
+- **The default (clean) demo shows only fresh stock (F2, G1).** Every clean snapshot has the same
+  `as_of`. Mitigation: the defective dataset is selected explicitly for the stale and unknown cases, and
+  the smoke test uses it.
+- **The unknown state rests on 2 snapshots (G7).** A change in P2 could remove it. Mitigation: the
+  pinned fixture test reports it explicitly, and the crafted-CSV test keeps proving the state in P3's
+  own code.
 - **Contract drift at P4.** Mitigation: the adapter boundary, the response shapes fixed in batch A, and
   the committed schema with a drift check.
 - **Cookie and CSRF handling between two origins** is the part most likely to cause rework. Mitigation:
@@ -299,17 +370,18 @@ From the roadmap and ADR-0013:
   out-of-scope list in section 1.
 - **Dependencies.** Node, Next.js, Playwright and the type generator are new; each needs approval.
 
-## 11. Open items that need the owner's decision before batch A
+## 11. Remaining items that need the owner's decision
 
-1. F2: confirmation that the default (clean) demo shows only fresh stock, and that the stale and
-   unknown cases need the defective dataset (section 7).
-2. How the two default times are supplied: a constant in the settings (proposed in section 4.2) or
-   another way.
-3. The start-up guards for the defective dataset and the demo mode (section 4.2), and the setting names.
-4. The tooling and process of section 7a, the endpoint list of section 6 and the batch plan of section 8.
-5. The other names marked **proposal** (the `invalid_as_of` code, the module layout, the development user
-   step).
-6. Whether the login endpoints are in batch A or batch B, and approval for the database use that the
-   development user needs.
-7. Approval to install `tzdata` (or to use the project's own virtual environment) if the owner wants the
-   F2 counts measured before batch A. Nothing has been installed.
+The questions of the first drafts (F1 to F3, the time constants, the guards, the tooling, the batches
+and the names) are decided. What remains:
+
+1. **Start of batch A.** Batch A starts only with the owner's explicit go-ahead. Every dependency, tool
+   and CI job needs approval before it is added (G4).
+2. **The report of a missing state** (section 4.3): the proposal is a failing test with an explicit
+   message. The owner required an explicit report; confirm this form.
+3. **The other start-up checks and the response metadata** of section 4.2 (proposals, not separately
+   approved).
+4. **The development user details** (batch B): the name of the password variable, the link to one fixture
+   chain by a setting, and the cross-origin handling between Next.js and Django.
+5. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
+   open design question.
