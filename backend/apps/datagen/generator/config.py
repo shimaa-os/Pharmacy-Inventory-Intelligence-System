@@ -72,6 +72,28 @@ class GeneratorConfig:
     tier_product_permille: tuple[int, int, int] = (200, 500, 300)  # core, regular, tail
     tier_branch_permille: tuple[int, int, int] = (1000, 600, 200)  # branches per tier
     timezone: str = TIMEZONE
+    # --- Daily simulation (plan section 5): configurable synthetic defaults, not business rules.
+    sale_probability_permille: tuple[int, int, int] = (300, 170, 50)  # core, regular, tail
+    sale_units_mean_x10: tuple[int, int, int] = (40, 25, 15)  # mean units on a sale day, times 10
+    max_units_per_sale_day: int = 30
+    return_probability_permille: int = 20  # of sale days
+    return_max_lag_days: int = 14
+    restockable_permille: int = 700  # share of returned units that can be restocked (ADR-0011)
+    review_interval_days: tuple[int, int] = (14, 28)  # replenishment review, random per pair
+    # Extra cover on top of the review interval and the lead time, in days of average demand.
+    order_cover_days: tuple[int, int] = (10, 35)
+    missed_order_permille: int = 100  # a review that places no order
+    opening_cover_days: tuple[int, int] = (5, 40)  # opening stock, in days of average demand
+    lead_time_days: tuple[int, int] = (2, 10)  # supplier lead time, used when none is given
+    # --- Reporting (plan section 4.5).
+    late_report_permille: int = 30  # reported branch-days that arrive late
+    late_delay_days: tuple[int, int] = (1, 3)  # a late report arrives this long after the day ends
+    normal_report_minutes: tuple[int, int] = (30, 360)  # report receipt, after the end of the day
+    # Own recorded_at of receipt and adjustment rows, minutes after the end of their business day.
+    own_record_minutes: tuple[int, int] = (30, 360)
+    # A silent branch (the "branch stops reporting" mechanism): (branch_id, last_reported_date).
+    # Nothing is observed after that date; what really happened goes to the ground truth.
+    silent_branches: tuple[tuple[str, date], ...] = ()
 
     def __post_init__(self) -> None:
         problems = validate(self)
@@ -117,22 +139,63 @@ def validate(config: GeneratorConfig) -> list[str]:
         not 1 <= p <= 1000 for p in config.tier_branch_permille
     ):
         problems.append("tier_branch_permille needs three shares between 1 and 1000")
+    problems.extend(_validate_simulation(config))
     return problems
+
+
+def _validate_simulation(config: GeneratorConfig) -> list[str]:
+    problems: list[str] = []
+    probability = config.sale_probability_permille
+    if len(probability) != 3 or any(not 1 <= v <= 1000 for v in probability):
+        problems.append("sale_probability_permille needs three values between 1 and 1000")
+    mean_x10 = config.sale_units_mean_x10
+    if len(mean_x10) != 3 or any(not 10 <= v <= 300 for v in mean_x10):
+        problems.append(
+            "sale_units_mean_x10 needs three values between 10 and 300 (a mean of at least 1 unit)"
+        )
+    if config.max_units_per_sale_day < 1:
+        problems.append("max_units_per_sale_day must be at least 1")
+    for name in ("return_probability_permille", "restockable_permille", "missed_order_permille",
+                 "late_report_permille"):  # fmt: skip
+        if not 0 <= getattr(config, name) <= 1000:
+            problems.append(f"{name} must be between 0 and 1000")
+    if config.return_max_lag_days < 0:
+        problems.append("return_max_lag_days must not be negative")
+    for name in ("review_interval_days", "order_cover_days", "opening_cover_days",
+                 "lead_time_days", "late_delay_days"):  # fmt: skip
+        low, high = getattr(config, name)
+        if not 1 <= low <= high:
+            problems.append(f"{name} must be a range of positive days, low not above high")
+    for name in ("normal_report_minutes", "own_record_minutes"):
+        low, high = getattr(config, name)
+        if not 1 <= low <= high < 24 * 60:
+            problems.append(f"{name} must be a range inside one day")
+    seen: set[str] = set()
+    for branch_id, last_day in config.silent_branches:
+        if branch_id in seen:
+            problems.append(f"silent branch {branch_id!r} is listed twice")
+        seen.add(branch_id)
+        if not config.period_start <= last_day < config.period_end:
+            problems.append(
+                f"silent branch {branch_id!r}: the last reported date must be inside the period "
+                "and before period_end"
+            )
+    return problems
+
+
+def _canonical_value(value: object) -> object:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, tuple):
+        return [_canonical_value(item) for item in value]
+    return value
 
 
 def canonical_config(config: GeneratorConfig) -> dict[str, object]:
     """JSON-ready form of the configuration, with a fixed spelling of dates and times."""
-    result: dict[str, object] = {}
-    for name in config.__dataclass_fields__:
-        value = getattr(config, name)
-        if isinstance(value, datetime):
-            value = value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        elif isinstance(value, date):
-            value = value.isoformat()
-        elif isinstance(value, tuple):
-            value = list(value)
-        result[name] = value
-    return result
+    return {name: _canonical_value(getattr(config, name)) for name in config.__dataclass_fields__}
 
 
 def config_digest(config: GeneratorConfig) -> str:
