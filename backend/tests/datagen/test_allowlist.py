@@ -132,12 +132,16 @@ def test_checker_accepts_allowed_code(source):
     assert find_violations(source) == []
 
 
-# Production code must not import the generator (ARCHITECTURE_PROPOSAL.md section 3).
+# Production code must not import the generator (ARCHITECTURE_PROPOSAL.md section 3). The one
+# exception is the development command that runs it (plan section 4.1); nothing else may.
+COMMAND_FILE = (
+    BACKEND_DIR / "apps" / "datagen" / "management" / "commands" / "generate_synthetic_data.py"
+)
 PRODUCTION_FILES = sorted(
     path
     for root in (BACKEND_DIR / "apps", BACKEND_DIR / "domain", BACKEND_DIR / "config")
     for path in root.rglob("*.py")
-    if GENERATOR_DIR not in path.parents
+    if GENERATOR_DIR not in path.parents and path != COMMAND_FILE
 )
 
 
@@ -153,6 +157,12 @@ def imports_generator(source: str) -> bool:
             if module == "apps" and any(alias.name == "datagen" for alias in node.names):
                 return True
     return False
+
+
+def test_the_development_command_is_the_only_outside_user_of_the_generator():
+    assert COMMAND_FILE.is_file()
+    assert imports_generator(COMMAND_FILE.read_text(encoding="utf-8"))
+    assert COMMAND_FILE not in PRODUCTION_FILES
 
 
 def test_production_code_does_not_import_the_generator():

@@ -7,3 +7,6 @@ __pycache__/
 node_modules/
 .next/
 db.sqlite3
+
+# Synthetic data written by the generate_synthetic_data command (never commit it)
+synthetic_output/
