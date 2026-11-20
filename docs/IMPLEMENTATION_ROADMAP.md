@@ -4,6 +4,15 @@ Status: DRAFT — PROVISIONAL. Unreviewed assumptions are not approved decisions
 
 Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy (P4). This works only if P3 runs on generator output / fixtures through the API contract; the risk is rework when real tenancy lands. Mitigation: P3 uses the same API shapes and the same RBAC *interface* (stubbed). Confirm order in OPEN_QUESTIONS (Q11).
 
+## Phase gates and explicit deferrals (P0 sign-off)
+
+- The P0 sign-off (2026-11-20) rests on the owner's approval of PROJECT_DISCOVERY.md, including its Out of Scope list, as the baseline for the current scope, and on recording the questions that do not block the next phases as explicit deferrals (OPEN_QUESTIONS.md, section "Explicit deferrals").
+- A deferral is not a resolution. The question stays OPEN and visible. A deferral is not an approval of any future design or implementation, and it adds no default value or business rule.
+- A part of a phase that depends on a deferred question is not implemented before the question is decided.
+- If an open question becomes blocking during a phase, the affected part stops and the owner's decision is requested.
+- A question can be deferred safely only after its dependencies on the phases have been checked. Q16's dependency analysis was done on 2026-11-20 (OPEN_QUESTIONS.md): it is deferred in three parts to P4, P6 and P9, and P2 does not depend on it as long as its data stays fully synthetic, which is a gate for P2.
+- P2 has not started; it needs the owner's explicit approval.
+
 ---
 
 ## P0 — Requirements & Scope Validation
@@ -11,6 +20,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Deliverables:** Approved PROJECT_DISCOVERY.md, OPEN_QUESTIONS.md answered, decisions D1–D6 recorded (accepted by the owner 2026-11-19, ADR-0008; Q1–Q16, Q23 and Q24 accepted in ADR-0007; Q19, Q20, Q22 and parts of Q6, Q7, Q8 and Q16 remain OPEN).
 - **Dependencies:** None.
 - **Acceptance:** Every blocking question in OPEN_QUESTIONS has an answer or an explicit default; scope "out of scope" list signed off.
+- **Status:** **P0 signed off by the owner on 2026-11-20** on the basis of the approval of PROJECT_DISCOVERY.md, including its Out of Scope list, as the baseline for the current scope, and the explicit deferrals recorded in OPEN_QUESTIONS.md. For the open parts of the blocking questions Q5 (through Q22) and Q6, the owner accepted an explicit deferral instead of an explicit default; the wording of the acceptance criterion above is unchanged. The sign-off decides no open question and does not make the remaining assumptions decisions; PROJECT_DISCOVERY.md and this roadmap keep their DRAFT label. The P0 sign-off covers the scope; the P1 sign-off (2026-11-20) covers ARCHITECTURE_PROPOSAL.md, DATABASE_DESIGN.md and the test strategy.
 - **Risks:** Unanswered domain rules (alternative criteria, thresholds) → guessed logic. Mitigation: label defaults as configurable.
 
 ## P1 — Domain Model & Architecture
@@ -18,12 +28,14 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Deliverables:** Approved ARCHITECTURE_PROPOSAL.md and DATABASE_DESIGN.md; ADRs for explicitly accepted decisions only (ADR-0001 to ADR-0006 written in Step 5; ADR-0007 to ADR-0011 record the owner's 2026-11-19 decisions); repo structure + CI/test conventions (docs, then a minimal skeleton).
 - **Dependencies:** P0.
 - **Acceptance:** Reviewer can trace each FR to a module and a table; pure-domain layer interfaces defined; test strategy approved.
+- **Status:** **P1 signed off by the owner on 2026-11-20** (ARCHITECTURE_PROPOSAL.md, DATABASE_DESIGN.md and the test strategy). FR traceability is in ARCHITECTURE_PROPOSAL.md section 12. Scope of the sign-off: it approves the baseline design. Items marked proposal, assumption or OPEN (for example the default `pending` status of an alternative, the permission matrix and open questions), and table and field names, stay proposals until decided; P4 decides the schema. The permission matrix stays an assumption and FR-17 stays unassigned until P4 (owner, same date). PROJECT_DISCOVERY.md and this roadmap remain drafts; P2 starts only with the owner's explicit approval.
 - **Risks:** Over-design. Mitigation: only entities needed by P2–P7.
 
 ## P2 — Synthetic Data Generator
 - **Objective:** Reproducible realistic data with deliberate quality problems.
 - **Deliverables:** Generator (seeded; size-parameterized with no hard-coded dataset sizes; streaming output; ADR-0010) producing chains, branches, products, ingredients, suppliers, snapshots, transactions, branch reporting days (Q23, ADR-0009); defect injector (including sales without a reporting record, Q23); data-quality report; golden fixtures. Size profiles: a small seeded test fixture and the full demo set (Q9: 3 chains, 10–30 branches each, ~2,000 products per chain, 6 months of daily transactions), plus a configurable NFR-08 scale profile, which the generator accepts but does not generate by default; its full parameters (chains, history length, products per chain or in total) are set when the NFR-08 figures are confirmed (P8). Design (ADR-0011): tier-based assortment as logical output, fixed for the period; daily aggregated `sale` and separate `return` transactions; daily inventory simulation (opening-stock `adjustment` per assortment pair, receipts, sales capped by available stock with partial sales allowed, returns with `returned_units` and `restocked_units`); lost demand in a ground-truth sidecar, not in the ledger; `occurred_at` anchored at 12:00 `Africa/Cairo` and `recorded_at` after the end of the business day; explicit inclusive `period_start`, `period_end` and `reference_time`. Approved date profiles: fixture 2026-04-01 to 2026-04-30, demo 2026-05-01 to 2026-10-31. The default restockable share of returns is 0.70 (a configurable synthetic-data parameter, not a claim about real pharmacies); the other simulation parameters are configurable defaults proposed in the P2 plan, not business rules.
 - **Dependencies:** P1.
+- **Gate (Q16):** P2 uses only fully synthetic data: no real patient, prescription, chain, pharmacy or supplier data and no real drug or active-substance names. If that changes, Q16 becomes blocking and P2 stops for the owner's decision.
 - **Acceptance:** Same seed and configuration ⇒ identical output; parameterization and streaming are tested at a small size, without generating the full scale profile; each defect type from DATABASE_DESIGN §5 is present at configured rates; a reported zero-sales day, a day with no report, and sales without a reporting record can be told apart in the output, verified by a test (Q23); sales without a reporting record is an explicit defect type with a configured injection rate, appears in the P2 output as a Data Quality Issue tied to `branch_id` and `business_date` (without assuming a reporting record exists for that date), and a test verifies it is detected; this is the P2 output representation only, not a schema or permanent-storage decision (permanent storage of defects is designed in P4); per ADR-0011, `EndingStock = OpeningStock + Receipts + RestockedUnits - SoldUnits` reconciles for every pair, `0 <= restocked_units <= returned_units`, net demand is sold minus returned units, observed sales never exceed available stock and lost demand appears only in the sidecar, every transaction belongs to an assortment pair unless injected as a defect, a sale or return without a `branch_reporting_day` is detected (the defect injector injects sales only, not returns), `business_date` is derived correctly from the 12:00 `Africa/Cairo` anchor (including 2026-04-24 and 2026-10-29) with `recorded_at` after the end of the day, the period is inclusive and no system clock is used, the simulation does not use the system's own replenishment policy, output is identical on Windows and Linux, and tests are database-free; ≥2 chains generated; report counts defects; unit tests pass.
 - **Risks:** Unrealistic demand patterns hide forecasting issues → include seasonality, trends, and stockouts; document generator assumptions as synthetic only.
 
@@ -38,6 +50,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Objective:** Real PostgreSQL schema, tenant isolation, auth, RBAC.
 - **Deliverables:** Migrations (including `branch_reporting_day` with `UNIQUE(branch_id, business_date)` and a `chain_id`, if present, matching the branch; Q23) and the design of where data-quality defects tied to transactions or to reporting are stored, the permanent representation of the return condition (returned and restocked units) and any permanent assortment storage (both left to P4 by ADR-0011), tenant-scoped managers, auth + roles, RLS (required in P4, D2, ADR-0008), Docker Compose (Postgres), seed loader (loads a branch before its reporting days).
 - **Dependencies:** P1, P2.
+- **Deferred question (Q16, part 1):** the regulatory and data-protection constraints on user accounts, the audit trail and logging are decided before P4 starts.
 - **Acceptance:** **Cross-tenant leakage test suite passes for every endpoint**; each role's allowed/denied actions tested; unscoped queries only in an allow-listed place.
 - **Risks:** Tenant leakage via ORM bypass, raw SQL, admin, or background jobs. Mitigation: lint/grep rule, tests, RLS as second layer.
 
@@ -52,6 +65,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Objective:** Suggest candidate alternatives with transparent criteria.
 - **Deliverables:** Matching domain module (ingredient, strength, form, route); suggestion records; pharmacist review workflow (approve/reject, audit); UI review queue.
 - **Dependencies:** P4 (roles), catalog data; criteria approved (Q6).
+- **Deferred question (Q16, part 2):** the regulatory constraints on suggesting alternatives are decided together with the open parts of Q6, before P6.
 - **Acceptance:** Only products matching approved criteria are suggested; every suggestion shows match reasons and differences; status starts `pending`; only pharmacist role can approve; no auto-substitution anywhere.
 - **Risks:** Clinical/safety liability from wrong matches. Mitigation: conservative criteria, mandatory human review, explicit "decision support only" disclaimer, domain expert sign-off.
 
@@ -73,6 +87,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Objective:** Prepare (not build) the path to real data.
 - **Deliverables:** Import-adapter design (file/CSV/DB/API), data-contract spec incl. timestamps/units, mapping & reconciliation approach, batch/expiry design extension, privacy/compliance checklist, ML forecasting evaluation plan.
 - **Dependencies:** P8 + real source information from stakeholders.
+- **Deferred question (Q16, part 3):** the privacy and compliance checklist for real data.
 - **Acceptance:** Approved integration design; no assumption of external APIs; batch/expiry migration plan reviewed.
 - **Risks:** Real data far dirtier/different than synthetic; legal/regulatory constraints. Mitigation: adapter + validation layer, staging imports.
 
@@ -80,4 +95,4 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## Proposed first implementation task (after approval)
 **P1-A:** Create the project skeleton (Django project with empty apps `tenancy`, `accounts`, `catalog`, `inventory`, `forecasting`, `alternatives`, `alerts`, `datagen`; pytest config; Docker Compose with Postgres; CI running an empty test suite) plus the pure-domain package layout. No features. Acceptance: `pytest` passes, `docker compose up` brings up DB + API health endpoint.
-**Status of P1-A acceptance:** DB-free checks pass (`manage.py check`, `ruff check .`, `pytest -k deny_by_default`, `uv lock --check`). The `docker compose up` criterion is **PENDING — NOT VERIFIED**: Docker is currently unavailable on the dev machine. The DB-backed health test (`test_health_ok_and_public`) has also not been run.
+**Status of P1-A acceptance:** met. CI runs `ruff check`, `ruff format --check`, `manage.py check` and the full test suite on a disposable PostgreSQL 17 service on every pull request, including the DB-backed health test (`test_health_ok_and_public`) and the PostgreSQL constraint tests. The `docker compose up` criterion was verified on 2026-11-18 on one machine (see README: the image builds, the database is healthy, `migrate` runs, `/api/v1/health/` returns 200 and the data survives `docker compose down`).
