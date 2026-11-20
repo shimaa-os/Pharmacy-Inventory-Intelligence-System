@@ -357,6 +357,10 @@ The criteria of `docs/IMPLEMENTATION_ROADMAP.md` (P2) and ADR-0011 apply. In add
 
 ## 9. Risks and estimates
 
+The statements in this section are historical planning notes, written before the implementation. The
+actual verification results are in section 10 (status of the open items) and section 11 (implementation
+results), and in [ADR-0012](../adr/0012-p2-implementation-decisions.md).
+
 - **Cross-platform determinism** is the main risk. Mitigation: integer arithmetic, `random()` only,
   explicit ordering, and the stored golden values checked on Linux CI.
 - **Time zone database.** `tzdata` is installed only on Windows in `uv.lock`; Linux availability is
@@ -393,6 +397,11 @@ The criteria of `docs/IMPLEMENTATION_ROADMAP.md` (P2) and ADR-0011 apply. In add
 - File and module names, the UTC `Z` timestamp format and the `business_date` column: implemented as
   proposed, except that the module layout differs in places (section 11.3). What is stored permanently
   stays a P4 decision.
+- Docker image and `Africa/Cairo`: not verified in P2; assigned to P3 as an environment/runtime
+  verification item (owner, 2026-11-20).
+- Cross-platform verification of the demo profile: not done in P2 (the golden test covers the fixture
+  profile only); assigned to P5 (owner, 2026-11-20).
+- Loading the ground-truth sidecar into a database: open and undecided; no target phase.
 - Fixture ingredient count and the default of `reference_time`: implemented as 30 ingredients and the end
   of `period_end` plus 5 days (`REFERENCE_MARGIN_DAYS` in `config.py`).
 - P4 and P5 items: unchanged.

@@ -78,6 +78,8 @@ Closing review:
 ### Implementation guidance (not owner decisions)
 These details were chosen while implementing the decisions above and were reported in the pull
 requests. They can change in a later PR without a new ADR, as long as the decisions above hold.
+The owner accepted them on 2026-11-20 as guidance for the completed P2 implementation. They stay
+guidance: they are not owner-approved architectural decisions and do not bind future phases.
 - A future date moves only sale rows, so that no return loses its reporting record.
 - A spike is injected at
   `max(units x spike_factor, spike_min_units, 5 x the pair's largest clean sale + 1)`, at most one per
@@ -131,10 +133,14 @@ requests. They can change in a later PR without a new ADR, as long as the decisi
 - **P5:** seasonality and trend in the synthetic demand (decision 14), negative net daily demand,
   stockout-censored demand, the Q8 window and the minimum reported days (as in ADR-0011).
 - **P4:** where data-quality defects and the return condition are stored permanently, and any
-  permanent assortment storage (as in ADR-0011). Whether the ground-truth sidecar is ever loaded into a
-  database stays undecided; P2 never loads it.
-- **Docker:** the availability of `Africa/Cairo` in the Docker image is not verified; no dependency
-  was added (`pyproject.toml` and `uv.lock` have not changed since the P1 skeleton commit).
+  permanent assortment storage (as in ADR-0011).
+- **Open and undecided, no target phase:** whether the ground-truth sidecar is ever loaded into a
+  database; P2 never loads it.
+- **P3 (owner, 2026-11-20):** verify the availability of `Africa/Cairo` in the Docker image, as an
+  environment/runtime verification item. It is not verified in P2; no dependency was added
+  (`pyproject.toml` and `uv.lock` have not changed since the P1 skeleton commit).
+- **P5 (owner, 2026-11-20):** cross-platform (Windows and Linux) verification of the demo profile output.
+  The golden test covers the fixture profile only.
 
 ## Alternatives
 - **Replenishment target (1):** reading the coverage as the total cover (29% to 47% of the demand was
