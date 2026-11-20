@@ -10,14 +10,10 @@ memory at a time. The ground truth goes to ``ground_truth/`` and is never loaded
 
 from __future__ import annotations
 
-import csv
-import hashlib
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from contextlib import ExitStack
-from decimal import Decimal
 from pathlib import Path
-from typing import TextIO
 
 from .assortment import AssortmentRow, build_assortment
 from .branch import (
@@ -30,48 +26,10 @@ from .branch import (
 )
 from .catalog import Catalog, build_catalog
 from .config import SCHEMA_VERSION, ConfigError, GeneratorConfig, config_digest
+from .csvio import DEFAULT_CHUNK_SIZE, CsvSink, WrittenFile, sha256_file
+from .defects import DEFECTIVE_DIR, inject
+from .quality import write_quality
 from .reporting import Calendar
-
-DEFAULT_CHUNK_SIZE = 10_000
-
-
-def _cell(value: object) -> str:
-    if isinstance(value, Decimal):
-        return format(value, "f")
-    return str(value)
-
-
-class CsvSink:
-    """A CSV file written in chunks; the content does not depend on the chunk size."""
-
-    def __init__(
-        self, stack: ExitStack, path: Path, columns: Sequence[str], chunk_size: int
-    ) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.path = path
-        self.rows = 0
-        self._chunk_size = max(1, chunk_size)
-        self._buffer: list[list[str]] = []
-        self._handle: TextIO = stack.enter_context(path.open("w", encoding="utf-8", newline=""))
-        self._writer = csv.writer(self._handle, lineterminator="\n")
-        self._writer.writerow(columns)
-        stack.callback(self.flush)
-
-    def write(self, rows: Iterable[Sequence[object]]) -> None:
-        for row in rows:
-            self._buffer.append([_cell(value) for value in row])
-            self.rows += 1
-            if len(self._buffer) >= self._chunk_size:
-                self.flush()
-
-    def flush(self) -> None:
-        if self._buffer:
-            self._writer.writerows(self._buffer)
-            self._buffer.clear()
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _reference_tables(
@@ -117,10 +75,8 @@ def _reference_tables(
     }
 
 
-def generate(
-    config: GeneratorConfig, out_dir: Path, chunk_size: int = DEFAULT_CHUNK_SIZE
-) -> dict[str, object]:
-    """Write every file of the clean dataset and ``manifest.json``; return the manifest."""
+def _generate_clean(config: GeneratorConfig, out_dir: Path, chunk_size: int) -> list[CsvSink]:
+    """Write every file of the clean dataset (no manifest) and return the finished files."""
     catalog = build_catalog(config)
     assortment = build_assortment(config, catalog)
     calendar = Calendar.build(config)
@@ -176,12 +132,17 @@ def generate(
             snapshots.write(output.snapshots)
             lost_demand.write(output.lost_demand)
             withheld.write(output.withheld)
+    return written
 
+
+def _write_manifest(
+    config: GeneratorConfig, out_dir: Path, written: Sequence[CsvSink | WrittenFile]
+) -> dict[str, object]:
     files = [
         {
             "path": item.path.relative_to(out_dir).as_posix(),
             "rows": item.rows,
-            "sha256": _sha256(item.path),
+            "sha256": sha256_file(item.path),
         }
         for item in written
     ]
@@ -199,3 +160,36 @@ def generate(
     with (out_dir / "manifest.json").open("w", encoding="utf-8", newline="") as handle:
         handle.write(text)
     return manifest
+
+
+def generate(
+    config: GeneratorConfig, out_dir: Path, chunk_size: int = DEFAULT_CHUNK_SIZE
+) -> dict[str, object]:
+    """Write every file of the clean dataset and ``manifest.json``; return the manifest."""
+    return _write_manifest(config, out_dir, _generate_clean(config, out_dir, chunk_size))
+
+
+def generate_dataset(
+    config: GeneratorConfig, out_dir: Path, chunk_size: int = DEFAULT_CHUNK_SIZE
+) -> dict[str, object]:
+    """The clean dataset, then the defective copy of it, the ground truth of the defects and the
+    data-quality issues and report; one ``manifest.json`` lists everything (plan sections 4.3, 6).
+
+    The clean files are written first and are not touched afterwards, so their digests are the
+    same as those of ``generate``.
+    """
+    written: list[CsvSink | WrittenFile] = list(_generate_clean(config, out_dir, chunk_size))
+    injected = inject(config, out_dir, chunk_size)
+    written.extend(injected.files)
+    written.extend(
+        write_quality(
+            config,
+            out_dir / DEFECTIVE_DIR,
+            out_dir,
+            injected.defects,
+            injected.requested,
+            out_dir,
+            chunk_size,
+        )
+    )
+    return _write_manifest(config, out_dir, written)

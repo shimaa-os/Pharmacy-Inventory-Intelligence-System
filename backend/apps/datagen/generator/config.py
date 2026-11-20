@@ -94,6 +94,29 @@ class GeneratorConfig:
     # A silent branch (the "branch stops reporting" mechanism): (branch_id, last_reported_date).
     # Nothing is observed after that date; what really happened goes to the ground truth.
     silent_branches: tuple[tuple[str, date], ...] = ()
+    # --- Defects (plan section 6): configurable synthetic defaults, not business rules. Rates are
+    # permille of their population; a non-zero rate injects at least one defect.
+    missing_as_of_permille: int = 10  # of snapshots
+    very_old_as_of_permille: int = 20  # of snapshots
+    negative_quantity_permille: int = 5  # of snapshots
+    duplicate_permille: int = 2  # of ledger rows
+    future_date_permille: int = 1  # of ledger rows
+    unknown_product_permille: int = 1  # of ledger rows
+    missing_report_row_permille: int = 5  # of branch-days with sales
+    spike_permille: int = 1  # of sale rows
+    zero_gap_pair_permille: int = 10  # of assortment pairs
+    missing_lead_time_permille: int = 100  # of product_suppliers
+    strength_unit_permille: int = 10  # of products
+    silent_branches_per_chain: int = 1  # branches that stop reporting, per chain
+    very_old_days: int = 30  # a snapshot as_of older than this is "very old"
+    silent_gap_days: int = 5  # days without a report that make a branch "stopped"
+    spike_factor: int = 10  # units of a spiked sale row are multiplied by this
+    # A sale of at least this many units can be a spike: the detector flags it and the
+    # injector never injects less. It must be above ``max_units_per_sale_day``, so a clean
+    # sale is never taken for a spike.
+    spike_min_units: int = 31
+    zero_gap_window_days: int = 14  # sales of a pair are withheld over this many days
+    duplicate_identical_permille: int = 500  # of duplicates: the identical row, not a re-delivery
 
     def __post_init__(self) -> None:
         problems = validate(self)
@@ -170,6 +193,7 @@ def _validate_simulation(config: GeneratorConfig) -> list[str]:
         low, high = getattr(config, name)
         if not 1 <= low <= high < 24 * 60:
             problems.append(f"{name} must be a range inside one day")
+    problems.extend(_validate_defects(config))
     seen: set[str] = set()
     for branch_id, last_day in config.silent_branches:
         if branch_id in seen:
@@ -180,6 +204,62 @@ def _validate_simulation(config: GeneratorConfig) -> list[str]:
                 f"silent branch {branch_id!r}: the last reported date must be inside the period "
                 "and before period_end"
             )
+    return problems
+
+
+DEFECT_RATE_FIELDS = (
+    "missing_as_of_permille",
+    "very_old_as_of_permille",
+    "negative_quantity_permille",
+    "duplicate_permille",
+    "future_date_permille",
+    "unknown_product_permille",
+    "missing_report_row_permille",
+    "spike_permille",
+    "zero_gap_pair_permille",
+    "missing_lead_time_permille",
+    "strength_unit_permille",
+    "duplicate_identical_permille",
+)
+
+
+def _reference_margin(config: GeneratorConfig) -> timedelta:
+    """Time from the end of ``period_end`` to ``reference_time``; zero when either input is
+    invalid (a naive time or an unknown time zone), which other checks already report."""
+    try:
+        return config.reference_time - business_day_end_utc(config.period_end, config.timezone)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return timedelta(0)
+
+
+def _validate_defects(config: GeneratorConfig) -> list[str]:
+    problems: list[str] = []
+    for name in DEFECT_RATE_FIELDS:
+        if not 0 <= getattr(config, name) <= 1000:
+            problems.append(f"{name} must be between 0 and 1000")
+    if config.silent_branches_per_chain < 0:
+        problems.append("silent_branches_per_chain must not be negative")
+    if config.very_old_days < 1:
+        problems.append("very_old_days must be at least 1")
+    elif _reference_margin(config) > timedelta(days=config.very_old_days):
+        problems.append(
+            "very_old_days must not be shorter than the time between the end of period_end and "
+            "reference_time, or every normal snapshot would count as very old"
+        )
+    if config.silent_gap_days <= config.late_delay_days[1]:
+        problems.append(
+            "silent_gap_days must be larger than the longest late-report delay (late_delay_days), "
+            "so that a late report is never taken for a branch that stopped reporting"
+        )
+    if config.spike_factor < 2:
+        problems.append("spike_factor must be at least 2")
+    if config.spike_min_units <= config.max_units_per_sale_day:
+        problems.append(
+            "spike_min_units must be above max_units_per_sale_day, so that a clean sale "
+            "is never taken for a spike"
+        )
+    if config.zero_gap_window_days < 2:
+        problems.append("zero_gap_window_days must be at least 2")
     return problems
 
 
