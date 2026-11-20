@@ -205,7 +205,7 @@ compatibility characters; upper-case stayed upper-case until `clean()` ran).
 | Raw SQL | no | not applied | enforced |
 
 Therefore: **application checks are a convenience; the database constraints are the guarantee** — as tested
-in the disposable CI database (run 44167125574, PostgreSQL 17); not yet applied or tested on any local, Supabase or production database. `get_or_create(email="Ali@x.com")` does a case-sensitive lookup; callers must pass
+in the disposable CI database (run 44167125574, PostgreSQL 17). The migration was also applied, without running these tests, to the disposable local Docker Compose database on 2026-11-18 (README); it has not been applied to any shared, Supabase or production database. `get_or_create(email="Ali@x.com")` does a case-sensitive lookup; callers must pass
 a normalized email or use `email__iexact`.
 
 ## 4. `Membership` (specification only — code in P4)
@@ -251,7 +251,7 @@ non-ASCII local part and domain, homoglyph, fullwidth, space, control, trailing 
 rejected by **`bulk_create`, `QuerySet.update()` and raw SQL**; every printable ASCII character except upper-case
 letters is accepted (proves the generated literal, incl. quote, backslash, `%`); case-insensitive uniqueness and
 case-insensitive lookup (an exact match on the normalized email since F13); Punycode domains stored verbatim and unique. The SQL of `accounts.0001_initial` was first rendered and
-reviewed offline; it has since been applied and these tests executed in the disposable CI database. It must still be applied and tested on an isolated PostgreSQL of its own before it is applied to any local, shared, Supabase or production database.
+reviewed offline; it has since been applied and these tests executed in the disposable CI database. It has also been applied, without these tests, to the disposable local Docker Compose database (README, 2026-11-18). It must still be applied and tested on an isolated PostgreSQL of its own before it is applied to any shared, Supabase or production database.
 
 **Wording rule:** the database constraints may be described as "verified on PostgreSQL 17 in disposable CI infrastructure (GitHub Actions run 44167125574)". They must not be described as verified on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations.
 

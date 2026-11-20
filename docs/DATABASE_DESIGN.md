@@ -1,6 +1,6 @@
 # DATABASE_DESIGN — Pharmacy Inventory Intelligence System
 
-Status: DRAFT — all content PROVISIONAL until reviewed (see OPEN_QUESTIONS.md). `accounts.0001_initial` has been generated and was applied and tested on PostgreSQL 17 in disposable CI infrastructure only (GitHub Actions run 44167125574 (commit 2368dee): all 16 PostgreSQL constraint tests passed). It has NOT been applied or tested on a local PostgreSQL, Docker, Supabase or production, nor on other PostgreSQL versions or locale/collation configurations; no other migrations exist. PostgreSQL. Names are proposals.
+Status: APPROVED as the P1 baseline design (P1 sign-off by the owner, 2026-11-20). Items marked proposal, assumption or OPEN, and table and field names, stay proposals until decided (P4 decides the schema); open questions stay recorded in OPEN_QUESTIONS.md. `accounts.0001_initial` has been generated. Its PostgreSQL constraint tests passed on PostgreSQL 17 in disposable CI infrastructure (first in GitHub Actions run 44167125574, commit 2368dee, with 16 tests; the suite now has 17 and runs on every pull request). Migrations have been applied only to disposable databases: the CI PostgreSQL service and, on 2026-11-18, the local Docker Compose database (README); the constraint tests were not run on the compose database. Nothing has been applied to a shared, Supabase or production database, and nothing was tested on other PostgreSQL versions or locale/collation configurations; no other migrations exist. Names are proposals.
 Convention: every tenant-owned table has `chain_id` (FK → chain), `created_at`, `updated_at`. PKs are UUIDs (or bigint — minor, Q-detail). All timestamps `timestamptz` in UTC.
 
 ---
@@ -45,12 +45,12 @@ Constraint: `UNIQUE(chain_id, code)`.
 ### user / membership
 - `user`: id (bigint), email (system-wide case-insensitive unique via `Lower(email)`; `CHECK` non-empty, lower-case and printable-ASCII-only — prototype policy, see `docs/design/ACCOUNTS_USER.md`), full_name, password hash, is_active, is_staff, date_joined. **No tenant fields** (Q17 decided: option (c); see `docs/design/ACCOUNTS_USER.md`).
 - `membership`: id, user_id, chain_id, branch_id (nullable = all branches), role (`chain_admin|purchasing_manager|branch_manager|pharmacist|analyst`).
-Role set is an **assumption** (Q2). Platform admin is a Django staff flag, not a tenant role.
+Role set decided (Q2, ADR-0007). Platform admin is a Django staff flag, not a tenant role.
 
 ### active_ingredient
 | Field | Notes |
 |---|---|
-| id, name (normalized), code (optional, e.g. ATC) | Global reference or per-chain? **Q4**. Proposed: global read-only reference, products reference it. |
+| id, name (normalized), code (optional, e.g. ATC) | Global read-only reference; products reference it (Q4, decided 2026-11-19, ADR-0007). |
 
 ### product
 | Field | Notes |
@@ -235,4 +235,4 @@ A return without a reporting record is the same inconsistency and is detected li
 Pricing/cost, purchase orders, patients/prescriptions, multi-warehouse, pack-size conversion, soft-delete history tables, event sourcing, partitioning (revisit if ledger grows large), per-product partial reporting status (Q23: branch-level reporting only in the MVP).
 
 ## 7. Open design points
-Global vs per-chain catalog (Q4) · UUID vs bigint PKs · whether snapshots are stored or always derived from the ledger (proposal: stored snapshot + ledger, because real systems usually report snapshots with timestamps, and derived-only would hide staleness) · where data-quality defects tied to transactions or to reporting are stored, including the flag for a sale without a reporting row (not on `inventory_snapshot`; linked to the reporting day or the ingestion operation; to be designed in P4) · Q8 window interpretation and the minimum reported days (P5) · the P2 design points left open by ADR-0010 are decided in ADR-0011 (tier-based assortment, daily aggregated transactions) · for P4: the permanent representation of the return condition (restockable and non-restockable units) and whether the assortment is stored permanently.
+UUID vs bigint PKs (P4) · where data-quality defects tied to transactions or to reporting are stored, including the flag for a sale without a reporting row (not on `inventory_snapshot`; linked to the reporting day or the ingestion operation; to be designed in P4) · Q8 window interpretation and the minimum reported days (P5) · the P2 design points left open by ADR-0010 are decided in ADR-0011 (tier-based assortment, daily aggregated transactions) · for P4: the permanent representation of the return condition (restockable and non-restockable units) and whether the assortment is stored permanently.

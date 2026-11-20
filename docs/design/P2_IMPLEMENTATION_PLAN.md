@@ -26,6 +26,10 @@ Out of scope for P2: writing to a database, migrations, an API, Docker changes, 
 new dependencies, and anything the generator would share with production code paths
 (`docs/ARCHITECTURE_PROPOSAL.md` section 3: the generator must not be imported by production code).
 
+Gate (Q16, owner, 2026-11-20): P2 uses only fully synthetic data: no real patient, prescription, chain,
+pharmacy or supplier data and no real drug or active-substance names. If a need for any of them appears,
+Q16 becomes blocking and P2 stops for the owner's decision.
+
 ## 2. Approved decisions (owner, 2026-11-20)
 
 | # | Decision |
@@ -52,6 +56,7 @@ merge. Each step needs the owner's explicit go-ahead.
 | R2 | The `recorded_at` rule tied to the report receipt time applies to `sale` and `return` rows only. `receipt` and `adjustment` rows have their own `recorded_at`, after the end of their business day, and do not depend on the day's reporting row. A branch that stops reporting (defect) is silent: no rows of any type after its stop date |
 | R3 | A row whose `recorded_at` would be after `reference_time` is not written to the observed output. It goes to the ground truth as "not yet received". So a report that would arrive after `reference_time` leaves its business day "not reported" at that time |
 | R4 | The number of ingredients is set per profile: about 300 for the demo profile and a smaller number for the fixture profile (about 30, to be set in the profile configuration in batch A) |
+| R5 | Ingredient names are synthetic too, not only product names: no real drug or active-substance names (owner, 2026-11-20). The matching of alternatives (Q6) works on the structured fields, not on the names |
 
 The other review findings are corrections of wording and of the plan (sections 3 to 9), not decisions.
 
@@ -182,7 +187,9 @@ P7.
 - About 300 ingredients (global reference) in the demo profile, and a smaller number in the fixture
   profile (R4); about 10% compound products (several ingredients).
 - Products are per chain (Q4), with structured fields: dosage form and route from controlled lists,
-  strength value and unit per ingredient. Names are generated from syllables and are not real drug names.
+  strength value and unit per ingredient. Product and ingredient names are generated from syllables;
+  they are not real drug names or real active-substance names (R5). Chain, branch and supplier names
+  are synthetic too: generated, not the names of real organizations (owner, 2026-11-20).
 - Structured groups: several products of a chain share the same ingredient set, strength, dosage form and
   route, so that P6 (Q6 matching rule) has alternatives to find. The group sizes are configuration.
 - **Strength units.** Strength values are `decimal.Decimal` with a controlled unit list (for example
