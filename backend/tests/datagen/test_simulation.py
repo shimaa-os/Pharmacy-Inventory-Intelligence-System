@@ -269,3 +269,50 @@ def test_tiers_sell_at_different_rates(data):
         demand_days[data.tier[key[:2]]] += 1
     rate = {t: demand_days[t] / (pairs[t] * 30) for t in TIERS}
     assert rate["core"] > rate["regular"] > rate["tail"]
+
+
+def untraceable_units(rows, lag_days):
+    """Returned units of a pair that no sale of the last ``lag_days`` days (the same day counts)
+    can account for. Each returned unit is matched with a still unmatched sold unit of that
+    window, oldest first."""
+    lag = timedelta(days=lag_days)
+    left = {
+        date.fromisoformat(r["business_date"]): -int(r["quantity_delta"])
+        for r in rows
+        if r["type"] == "sale"
+    }
+    returns = sorted(
+        (date.fromisoformat(r["business_date"]), int(r["returned_units"]))
+        for r in rows
+        if r["type"] == "return"
+    )
+    missing = 0
+    for day, units in returns:
+        for sale_day in sorted(left):
+            if units == 0:
+                break
+            if day - lag <= sale_day <= day and left[sale_day] > 0:
+                taken = min(units, left[sale_day])
+                left[sale_day] -= taken
+                units -= taken
+        missing += units
+    return missing
+
+
+def test_every_returned_unit_traces_to_a_sale_of_the_pair_within_the_lag_limit(data, config):
+    """Plan section 5: a return comes from the sales of its pair, at most ``return_max_lag_days``
+    days earlier. The generator keeps this for every returned unit of every pair."""
+    pairs = data.by_pair()
+    assert any(r["type"] == "return" for rows in pairs.values() for r in rows)
+    for pair, rows in pairs.items():
+        assert untraceable_units(rows, config.return_max_lag_days) == 0, pair
+
+
+def test_the_traceability_check_detects_a_return_that_is_too_late_or_too_large():
+    def row(kind, day, **fields):
+        return {"type": kind, "business_date": day, "quantity_delta": "0", **fields}
+
+    sale = row("sale", "2026-04-01", quantity_delta="-3")
+    assert untraceable_units([sale, row("return", "2026-04-15", returned_units="3")], 14) == 0
+    assert untraceable_units([sale, row("return", "2026-04-16", returned_units="3")], 14) == 3
+    assert untraceable_units([sale, row("return", "2026-04-02", returned_units="5")], 14) == 2

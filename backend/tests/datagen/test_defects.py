@@ -626,3 +626,45 @@ def test_the_detector_and_the_injector_use_the_spike_min_units_parameter(tmp_pat
     assert spikes and all(now[d.row_ref] >= 45 for d in spikes)
     assert detected(cfg, tmp_path) == expected_issues(defects)
     assert max(-int(r["quantity_delta"]) for r in clean.ledger if r["type"] == "sale") < 45
+
+
+def test_a_reported_zero_sales_day_a_day_without_a_report_and_sales_without_a_report_differ(
+    config, built
+):
+    """Q23: the three cases are told apart in the output, never mixed up, each one present."""
+    root, _clean, observed, defects = built
+    reported = {(r["branch_id"], r["business_date"]) for r in observed.reporting}
+    with_sales = {
+        (r["branch_id"], r["business_date"])
+        for r in observed.ledger
+        if r["type"] in ("sale", "return")
+    }
+    days = [
+        (b, (config.period_start + timedelta(days=i)).isoformat())
+        for b in sorted({r["branch_id"] for r in observed.reporting})
+        for i in range((config.period_end - config.period_start).days + 1)
+    ]
+    zero_sales = {k for k in days if k in reported and k not in with_sales}
+    no_report = {k for k in days if k not in reported and k not in with_sales}
+    sales_without_report = {k for k in days if k not in reported and k in with_sales}
+    assert zero_sales and no_report and sales_without_report
+    assert not (zero_sales & no_report or zero_sales & sales_without_report)
+    assert not no_report & sales_without_report
+    # a day without a report and without sales is a stopped branch, and only that
+    stops = {
+        d.branch_id: date.fromisoformat(d.business_date) - timedelta(days=1)
+        for d in by_type(defects)["branch_stops_reporting"]
+    }
+    assert {b for b, _ in no_report} == set(stops)
+    assert all(date.fromisoformat(day) > stops[b] for b, day in no_report)
+    # sales without a reporting record are the injected ones, and the detector finds the same
+    injected = {
+        (d.branch_id, d.business_date) for d in by_type(defects)[SALES_WITHOUT_REPORTING_RECORD]
+    }
+    assert sales_without_report == injected
+    found = {
+        (kind_branch, day)
+        for kind, kind_branch, day, _ in detected(config, root)
+        if kind == SALES_WITHOUT_REPORTING_RECORD and day <= config.period_end.isoformat()
+    }
+    assert found == injected
