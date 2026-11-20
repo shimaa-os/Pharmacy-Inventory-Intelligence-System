@@ -61,8 +61,16 @@ advice" (Q16); the UI holds no business logic.
 | G6 | Login, logout and `me` are implemented in batch B. Batch A stays fully database-free. The owner's explicit approval is requested before batch B runs PostgreSQL or migrations |
 | G7 | The unknown-state test strategy of section 4.3: pin the fixture profile and seed; verify that all three states are present; do not rely on unspecified random behavior; report explicitly if a future generator change removes the unknown case; P2 is not changed to add unknown rows |
 | H1 | A missing freshness state makes the integration test fail, not skip; the message names the missing state, the pinned profile and seed, and the counts found for fresh, stale and unknown |
-| H2 | An invalid or naive configured timestamp, or a manifest profile that differs from the configured profile, prevents start-up with a clear configuration error. Demo settings have no effect in normal mode. The API ignores or rejects client-supplied time or dataset parameters; the server is the only authority. No silent fallback to another profile, dataset or time |
+| H2 | An invalid or naive configured timestamp, or a manifest profile that differs from the configured profile, prevents start-up with a clear configuration error. Demo settings have no effect in normal mode. The API rejects client-supplied time or dataset parameters (H4); the server is the only authority. No silent fallback to another profile, dataset or time |
 | H3 | No `mode`, `evaluation_time`, `reference_time` or `dataset` in the API responses in batch A. Tests verify the server configuration and fixture selection directly. Diagnostic metadata stays a possible future proposal with a concrete use case |
+| H4 | A client-supplied `time` or `dataset` parameter is rejected with HTTP 400 Bad Request, not ignored. The server stays the only authority for the dataset and the evaluation time. Documented and tested |
+| H5 | The snapshot `issue` field stays, as a nullable stable enum: `missing_as_of`, `invalid_as_of`, `future_as_of`, or `null` when there is no issue. No raw exceptions, filesystem paths or internal details. Documented in OpenAPI and tested for each applicable case |
+| H6 | An unparsable or malformed `as_of` maps to `invalid_as_of`. `future_as_of` is kept for a valid timestamp that is in the future |
+| H7 | The API rejects all of these query parameters with HTTP 400: `time`, `dataset`, `evaluation_time`, `reference_time` and `mode`. The server stays the only authority for these settings. Each parameter is documented and tested explicitly |
+| H8 | Each read-only data endpoint explicitly allows its documented and supported query parameters, keeps rejecting the five of H7, and rejects any other unrecognized query parameter with HTTP 400 and a consistent error without internal details. Documented and tested: a valid supported parameter works, each H7 parameter is rejected, an arbitrary unknown parameter such as `foo` is rejected, a misspelled supported parameter is rejected. The complete allowed list of each endpoint is listed before implementation (section 6) |
+| H9 | Allowed query parameters: `GET /api/v1/branches/` none; `GET /api/v1/products/` `page`, `page_size`, `search`; `GET /api/v1/inventory/snapshots/` `branch`, `page`, `page_size`. Everything else is rejected (H8) |
+| H10 | `format` is rejected with HTTP 400 (the API is JSON-only). `page_size` is allowed; its default and maximum are set during the batch A review, before implementation. `branch` is required for the snapshots; a missing `branch` returns HTTP 400. An invalid value of a supported parameter returns HTTP 400 in the consistent error format, including a page beyond the available range |
+| H11 | H8 stays scoped to the read-only data endpoints of batch A. The query-parameter policy of the authentication endpoints is defined and approved during batch B planning, before those endpoints are implemented |
 
 The fixture is generated with `generate_synthetic_data --profile fixture --out synthetic_output/...`
 (git-ignored). The generator produces files only and needs no database.
@@ -88,8 +96,8 @@ the existing architecture when batch A is reviewed (G5).
 - The domain stays pure: `assess_freshness(observation, now, policy)` takes `now` and the policy as
   arguments, reads no clock and no setting. The existing types (`StockObservation`, `FreshnessPolicy`,
   `FreshnessAssessment`, `FreshnessStatus`) are reused; `FreshnessAssessment` gets an optional issue
-  field (clarification C). The "provisional" docstring is rewritten, and the tests that pin the types are
-  updated in the same batch.
+  field (clarification C), whose values are the three of H5 (`FreshnessIssue`, section 4.1). The
+  "provisional" docstring is rewritten, and the tests that pin the types are updated in the same batch.
 - Product ids are opaque strings (ADR-0005). The P2 business keys (`chain-01`, `branch-01-07`, ...) are
   used as they are; the choice of permanent keys stays a P4 decision.
 
@@ -108,20 +116,22 @@ needed by the P3 views and is not read.
 
 ## 4. Freshness rule and evaluation time
 
-### 4.1 The rule (decisions 1, B, C)
+### 4.1 The rule (decisions 1, B, C, H5, H6)
 
 | Input | Status | Issue |
 |---|---|---|
-| `as_of` missing, empty or unparsable | `unknown` | none (the data is simply missing) |
+| `as_of` missing or empty | `unknown` | `missing_as_of` |
 | `as_of` timezone-naive | `unknown` | `invalid_as_of` |
-| `as_of` later than the evaluation time (zero tolerance) | `unknown` | `future_as_of` |
+| `as_of` unparsable or malformed | `unknown` | `invalid_as_of` (H6) |
+| `as_of` a valid timestamp later than the evaluation time (zero tolerance) | `unknown` | `future_as_of` |
 | `0 <= age <= max_age` (24 h by default setting) | `fresh` | none |
 | `age > max_age` | `stale` | none |
 
 `age = evaluation_time - as_of`; exactly 24 h is `fresh`. Only `fresh` counts as confirmed stock
-(`DATABASE_DESIGN.md`). The issue code is carried in the assessment and in the API response so the
-validation problem is observable. `future_as_of` (C) and `invalid_as_of` (G5) are the approved issue
-codes.
+(`DATABASE_DESIGN.md`). The issue is carried in the assessment and in the API response so the
+validation problem is observable. The approved values are `missing_as_of` (H5), `invalid_as_of` (G5,
+H6) and `future_as_of` (C); `issue` is `null` when there is none. By construction every `unknown`
+snapshot has an issue, and every `fresh` or `stale` snapshot has `issue` null.
 
 ### 4.2 Two time values and how each is obtained (decisions 3, E, F1, F2, F3, G2, G3)
 
@@ -169,9 +179,14 @@ Start-up checks (approved, H2):
 - The profile named in the dataset's `manifest.json` must match the configured profile; a mismatch
   prevents start-up.
 - The demo settings have no effect in normal mode.
-- The API ignores or rejects a time or dataset parameter supplied by the client (which of the two is
-  chosen with the owner in the batch A review). The server is the only authority for the evaluation time
-  and the dataset selection.
+- The API rejects each of these query parameters with HTTP 400 Bad Request (H4, H7): `time`,
+  `dataset`, `evaluation_time`, `reference_time` and `mode`. It does not ignore them. This applies to
+  the query string of the read-only data requests. The 400 response uses the API's consistent error
+  format, says that the parameter is not supported, and exposes no internal detail (the exact body is
+  fixed in the batch A review). The server is the only authority for the evaluation time, the
+  reference time, the dataset selection and the mode. Any other unrecognized query parameter is also
+  rejected with HTTP 400 (H8); the allowed parameters of each endpoint are approved (H9) and listed in
+  section 6.
 - There is no silent fallback to another profile, dataset or time: a problem stops start-up.
 
 No diagnostic metadata in the responses (H3): the API does not return `mode`, `evaluation_time`,
@@ -179,22 +194,46 @@ No diagnostic metadata in the responses (H3): the API does not return `mode`, `e
 configuration and the fixture selection directly (for example by calling the settings loader and the
 service), not through the public API.
 
-Tests (decisions F1, F2, G2, G7, H1, H2, H3):
+Tests (decisions F1, F2, G2, G7, H1 to H8):
 
 1. **Consistency (F1, G2).** A test generates the fixture profile with the generator (test code only,
    into a temporary directory) and compares the constants with its actual output: the
    `reference_time` constant equals the profile's `reference_time`, and the demo `evaluation_time`
    constant equals the `as_of` of the clean snapshots. Whether a test may import the generator must be
    checked against the isolation test of `tests/datagen/test_allowlist.py` in batch A.
-2. **Deterministic rule.** Pure tests with a fixed `now` for exactly 24 h, just above 24 h, missing,
-   naive, future and very old (section 4.1).
+2. **Deterministic rule.** Pure tests with a fixed `now` for exactly 24 h, just above 24 h, missing
+   (`missing_as_of`), naive, unparsable and malformed (`invalid_as_of`), future (`future_as_of`) and
+   very old (section 4.1).
 3. **Three states without P2.** A service and API test on small CSV files written by the test itself
    proves that fresh, stale and unknown each come out of the adapter, the service and the API,
    independently of the generator.
 4. **Pinned fixture (G1, G7, H1).** Section 4.3.
-5. **Configuration (H2, H3).** Tests of the settings loader and the service: each start-up check stops
-   start-up with a clear error; demo settings have no effect in normal mode; a client-supplied time or
-   dataset parameter changes nothing; the selected profile, dataset and time are the configured ones.
+5. **Configuration (H2, H3, H4).** Tests of the settings loader and the service: each start-up check
+   stops start-up with a clear error; demo settings have no effect in normal mode; the selected
+   profile, dataset and time are the configured ones.
+6. **Rejected parameters (H4, H7).** API tests, one explicit case for each of `time`, `dataset`,
+   `evaluation_time`, `reference_time` and `mode`, on each read-only data endpoint: the request returns
+   HTTP 400, the body shows no internal detail, and nothing in the server's settings or selection
+   changes; the same request without the parameter still succeeds.
+7. **The `issue` field (H5).** API tests on small CSV files written by the test: one snapshot for each
+   case returns `missing_as_of`, `invalid_as_of` (naive, unparsable and malformed) and `future_as_of`,
+   and `fresh` and `stale` snapshots return `null`; no value outside the enum and no path or exception
+   text can appear in the field.
+8. **Query parameter allow-list (H8, H9, H10).** API tests on each read-only data endpoint, against the
+   allowed list of section 6:
+   1. each allowed parameter works (including the pagination and search parameters);
+   2. each of the five parameters of H7 is rejected with HTTP 400 (test 6);
+   3. an arbitrary unknown parameter (for example `foo`) is rejected with HTTP 400;
+   4. a misspelled supported parameter (for example `serach`, `pagee`, `brnach`) is rejected with
+      HTTP 400;
+   5. `format` is rejected with HTTP 400;
+   6. the snapshots without `branch` return HTTP 400;
+   7. an invalid value of a supported parameter (for example `page=abc`, `page=0` or `page_size=abc`)
+      returns HTTP 400, and so does a page number beyond the available range;
+   8. a parameter that an endpoint does not allow is rejected there even if another endpoint allows it
+      (for example `page` on `branches/`).
+   In every rejection the body is the consistent error format and shows no internal detail. A test
+   also checks that the parameters documented in the OpenAPI schema are exactly the allowed ones.
 
 ### 4.3 The unknown-state test strategy (G7)
 
@@ -239,17 +278,76 @@ deterministic and makes a change in P2 visible:
 
 Under `/api/v1/`, read-only, JSON, with the generated OpenAPI schema and the consistent error format of
 `ARCHITECTURE_PROPOSAL.md` section 5. Every response with stock numbers carries `as_of`, `freshness`
-and, when present, the issue code.
+and `issue`.
 
 | Endpoint | Purpose |
 |---|---|
 | `GET branches/` | branches of the user's chain |
 | `GET products/` | products of the chain, paginated, searchable by name |
-| `GET inventory/snapshots/?branch=<id>` | per product: `quantity`, `as_of`, `freshness`, `issue` |
+| `GET inventory/snapshots/?branch=<id>` | per product: `quantity`, `as_of`, `freshness`, `issue`; `branch` is required (H10) |
+
+**The `issue` field (H5).** A nullable, stable enum. It is not diagnostic metadata: it describes one
+snapshot's data problem.
+
+| Value | Meaning |
+|---|---|
+| `missing_as_of` | the snapshot has no `as_of` |
+| `invalid_as_of` | the `as_of` is timezone-naive, unparsable or malformed (H6) |
+| `future_as_of` | the `as_of` is a valid timestamp later than the evaluation time |
+| `null` | no issue (`fresh` and `stale` snapshots) |
+
+The field never contains a raw exception, a filesystem path or any internal detail. It is documented
+in the OpenAPI schema as a nullable enum with these values, and each applicable case is tested
+(section 4.2, test 7).
+
+**Rejected parameters (H4, H7).** These query parameters are rejected with HTTP 400 on the read-only data
+endpoints, because the server alone decides these settings:
+
+| Parameter | What only the server decides |
+|---|---|
+| `time` | the evaluation time |
+| `evaluation_time` | the evaluation time |
+| `reference_time` | the dataset's reference time |
+| `dataset` | the dataset selection (clean or defective) |
+| `mode` | the freshness mode (system or demo) |
+
+Each is documented here and tested explicitly (section 4.2, test 6). The 400 response is declared in the
+API description; the exact form is fixed in the batch A review.
+
+**Allowed query parameters (H8, H9, H10).** Each endpoint explicitly allows the parameters below and
+nothing else: any other name, including the five above, `format`, a misspelled one and an arbitrary one
+such as `foo`, is rejected with HTTP 400. Names are case-sensitive, so `Page` is not `page`. The list is
+approved (H9).
+
+| Endpoint | Allowed query parameters | Notes |
+|---|---|---|
+| `GET branches/` | none | at most 30 branches per chain in the demo (Q9), so no pagination |
+| `GET products/` | `page`, `page_size`, `search` | `search` filters by name; 2,000 products per chain in the demo, so the list is paginated |
+| `GET inventory/snapshots/` | `branch`, `page`, `page_size` | `branch` is required (H10); one demo branch holds about 1,100 product pairs |
+
+Not in the baseline, so not allowed: a freshness filter, sorting (`ordering`) and any filter other than
+the ones above. Adding one later is a change of the contract.
+
+Decided details (H10):
+
+1. **`format`** is rejected with HTTP 400; the API is JSON-only. DRF consumes `?format=` itself during
+   content negotiation and answers 404 for an unknown format, so reaching the 400 of H8 needs that
+   override disabled (`URL_FORMAT_OVERRIDE`). This is how batch A reaches the decision; the decision is
+   the 400.
+2. **`page_size`** is allowed. DRF does not enable it by default, so batch A enables it. The default and
+   the maximum are set during the batch A review, before implementation.
+3. **`branch`** is required on the snapshots. A request without it returns HTTP 400.
+4. **Invalid values** of a supported parameter (for example `page=abc` or a page past the end) return
+   HTTP 400 in the consistent error format. DRF's default for a page out of range is 404; batch A turns
+   it into the 400 of this decision.
+
+**Authentication endpoints (H11).** This policy covers the read-only data endpoints of batch A. The
+query-parameter policy of the authentication endpoints is defined and approved during batch B planning,
+before they are implemented.
 
 Responses carry no diagnostic metadata (`mode`, `evaluation_time`, `reference_time`, `dataset`; H3). No
-coverage, forecast, alert or alternative endpoint (P5 to P7). Pagination and the exact fields are
-fixed when batch A is reviewed.
+coverage, forecast, alert or alternative endpoint (P5 to P7). The default and the maximum `page_size`
+(H10) and the exact fields are fixed when batch A is reviewed, before implementation.
 
 ## 7. Measured evidence and the owner's decisions on the findings
 
@@ -350,10 +448,12 @@ From the roadmap and ADR-0013:
    defective dataset, selected explicitly (G1).
 2. No business logic in the UI: the badge is rendered from the `freshness` field; the frontend contains no
    threshold, no time arithmetic and no way to send an evaluation time.
-3. The freshness rule matches section 4.1 in unit tests: 24 h exactly, just above 24 h, missing, naive
-   (`invalid_as_of`), future (`future_as_of`) and a very old value; all pure and database-free.
+3. The freshness rule matches section 4.1 in unit tests: 24 h exactly, just above 24 h, missing
+   (`missing_as_of`), naive, unparsable or malformed (`invalid_as_of`), future (`future_as_of`) and a
+   very old value; all pure and database-free.
 4. The evaluation time follows section 4.2 and is deterministic in tests; the frontend cannot override
-   either time, and a client-supplied time or dataset parameter changes nothing (H2).
+   either time, and a client-supplied `time`, `dataset`, `evaluation_time`, `reference_time` or `mode`
+   parameter is rejected with HTTP 400 (H2, H4, H7).
 5. Nothing under `apps/inventory` imports the generator, and the generator is still imported only by its
    command (static test).
 6. No product or inventory model and no migration other than those the P1 skeleton already has.
@@ -374,6 +474,17 @@ From the roadmap and ADR-0013:
 15. Each start-up check of H2 prevents start-up with a clear configuration error, demo settings have no
     effect in normal mode, and there is no silent fallback to another profile, dataset or time.
 16. The API responses contain no `mode`, `evaluation_time`, `reference_time` or `dataset` (H3).
+17. A request with any of `time`, `dataset`, `evaluation_time`, `reference_time` or `mode` returns
+    HTTP 400 with no internal detail, and each parameter is documented and tested explicitly (H4, H7).
+18. The snapshot `issue` is a nullable enum (`missing_as_of`, `invalid_as_of`, `future_as_of`, `null`)
+    documented in the OpenAPI schema, with a test for each applicable case, and it never exposes a raw
+    exception, a filesystem path or an internal detail (H5).
+19. Each read-only data endpoint has the explicit allow-list of section 6 (H9). On each endpoint these
+    are tested (test 8): a valid supported parameter works; each H7 parameter is rejected; an arbitrary
+    unknown parameter is rejected; a misspelled supported parameter is rejected; `format` is rejected;
+    the snapshots without `branch` return HTTP 400; an invalid value of a supported parameter and a page
+    beyond the available range return HTTP 400. Every rejection is HTTP 400 with the consistent error
+    format and no internal detail. The parameters in the OpenAPI schema are exactly the allowed ones.
 
 ## 10. Risks
 
@@ -383,6 +494,12 @@ From the roadmap and ADR-0013:
 - **The unknown state rests on 2 snapshots (G7).** A change in P2 could remove it. Mitigation: the
   pinned fixture test reports it explicitly, and the crafted-CSV test keeps proving the state in P3's
   own code.
+- **A valid parameter rejected by mistake (H8).** The allow-list could miss a parameter that the UI or
+  DRF needs (pagination, search). Mitigation: the list of section 6 is approved (H9), test 8 covers
+  every allowed parameter, and the schema and the allow-list are checked against each other.
+- **The nullable enum in the OpenAPI schema (H5).** The existing schema test fails on any warning, and a
+  nullable enum can raise an enum-naming warning. Mitigation: the schema test must stay green in batch
+  A, and the generated types are checked for drift.
 - **Contract drift at P4.** Mitigation: the adapter boundary, the response shapes fixed in batch A, and
   the committed schema with a drift check.
 - **Cookie and CSRF handling between two origins** is the part most likely to cause rework. Mitigation:
@@ -393,16 +510,20 @@ From the roadmap and ADR-0013:
 
 ## 11. Remaining items that need the owner's decision
 
-The questions of the earlier drafts, the report of a missing state (H1), the start-up checks (H2) and the
-response metadata (H3) are decided. What remains:
+The questions of the earlier drafts and H1 to H11 are decided: the report of a missing state, the start-up
+checks, the response metadata, the rejection of client parameters and of unknown query parameters, the
+`issue` field, the mapping of malformed values, the allowed query parameters and their details, and the
+scope of H8. What remains:
 
 1. **Start of batch A.** Batch A starts only with the owner's explicit go-ahead. Every dependency, tool
    and CI job needs approval before it is added (G4).
-2. **Ignore or reject** a client-supplied time or dataset parameter (H2 allows either): chosen with the
-   owner in the batch A review.
+2. **The default and the maximum `page_size`** (H10): set during the batch A review, before
+   implementation.
 3. **The development user details** (batch B): the name of the password variable, the link to one
    fixture chain by a setting, and the cross-origin handling between Next.js and Django.
-4. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
+4. **The query-parameter policy of the authentication endpoints** (H11): defined and approved during
+   batch B planning, before those endpoints are implemented.
+5. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
    open design question.
 
 Diagnostic metadata in the responses is not an open item: it is not approved (H3) and stays a possible
