@@ -1,0 +1,52 @@
+{
+  "config_digest": "7d5b32fbfc79a960872e8d3c20ce0bac5aeddb83cc5ac8e721bf87aa0ebca6f0",
+  "files": [
+    {
+      "path": "assortment.csv",
+      "rows": 152,
+      "sha256": "ca2b6d77a374845d90f4d2a66fffd5ca4df1ca9d6407b8942d536c7312a7c021"
+    },
+    {
+      "path": "branches.csv",
+      "rows": 6,
+      "sha256": "40a0fd5a9cff98cabac5856e7a5bad2d269dabe40a74e21d2773296d5cd4f287"
+    },
+    {
+      "path": "chains.csv",
+      "rows": 2,
+      "sha256": "7447eb978078575db5c7580d2989b76042ee5bfb7a27eb50cdb073530bd5f675"
+    },
+    {
+      "path": "ingredients.csv",
+      "rows": 30,
+      "sha256": "1764c02310022ffa6524216394cc197b8fcce8c253e94872dfe13e70c5d3f1a5"
+    },
+    {
+      "path": "product_ingredients.csv",
+      "rows": 90,
+      "sha256": "f44aacdbe17284ddc887779208c44049f9167f87e8c2e59d583e846c75fd28a6"
+    },
+    {
+      "path": "product_suppliers.csv",
+      "rows": 80,
+      "sha256": "cb171248f0953cae86a3b263c5488966667e157921d3f9f4b976992eb91a6f4d"
+    },
+    {
+      "path": "products.csv",
+      "rows": 80,
+      "sha256": "7690ee87719e770636646085a07c20c01d401affba3753c89a0a9ab258dfd718"
+    },
+    {
+      "path": "suppliers.csv",
+      "rows": 6,
+      "sha256": "22464bb6e3a292d2f3185f9bb00120afa622c208fc14afddd0fa62c53c161f53"
+    }
+  ],
+  "period": {
+    "end": "2026-04-30",
+    "start": "2026-04-01"
+  },
+  "profile": "fixture",
+  "schema_version": 1,
+  "seed": 20260401
+}
