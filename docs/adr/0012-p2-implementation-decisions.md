@@ -5,8 +5,9 @@ Accepted - 2026-11-20, owner decisions given during the review of P2 batches B, 
 closing review. ADR-0011 and the other accepted ADRs are not edited: this ADR records what the owner
 decided during the implementation, resolves the ADR-0011 item "Ground-truth sidecar" (content only) and
 adds decisions that ADR-0011 did not cover. The sections "Implementation guidance" and "Observed
-implementation behavior" are **not** owner decisions. P2 is **implemented; awaiting owner sign-off**
-(this ADR is not that sign-off).
+implementation behavior" are **not** owner decisions. When this ADR was accepted, P2 was **implemented;
+awaiting owner sign-off** (this ADR is not that sign-off; decision 15 records that status). **The owner
+signed off P2 on 2026-11-20**, after this ADR and the follow-ups of pull request #24 were merged.
 
 ## Context
 P2 was implemented in four batches (PRs #18 to #21) and one acceptance-test PR (#22), following
