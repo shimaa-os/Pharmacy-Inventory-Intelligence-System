@@ -3,9 +3,10 @@
 ## Status
 Accepted - 2026-11-20, owner approval of decisions 1 to 4 and clarifications A to E below, given during
 the P3 planning review, and of clarifications F1 to F5, given in the review of the first P3 plan draft.
-Clarifications G1 to G7, given on 2026-11-21 after the review of the measurement of the fixture data, are
-also owner decisions. ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left
-open) and adds the P3 decisions. Everything under "Measured evidence" and "Not decided" is **not** an
+Clarifications G1 to G7, given on 2026-11-21 after the review of the measurement of the fixture data, and
+H1 to H3, given on 2026-11-21 in the review of the remaining planning items, are also owner decisions.
+ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left open) and adds the P3
+decisions. Everything under "Measured evidence" and "Not decided" is **not** an
 owner decision.
 
 ## Context
@@ -101,6 +102,22 @@ synthetic CSV files.
   present; they do not rely on unspecified random generation behavior; if a future generator change
   removes the unknown case, the test reports that explicitly. P2 is not changed to increase the number
   of unknown rows.
+- **H1. A missing freshness state.** The integration test fails; it does not skip. Its failure message
+  names the missing state, the pinned fixture profile and seed, and the counts found for fresh, stale
+  and unknown.
+- **H2. Start-up checks and the demo configuration.**
+  - An invalid or timezone-naive configured timestamp prevents start-up with a clear configuration
+    error.
+  - The profile in the manifest must match the configured profile; a mismatch prevents start-up.
+  - The demo settings have no effect in normal mode.
+  - The API ignores or rejects a time or dataset parameter supplied by the client. The server is the
+    only authority for the evaluation time and the dataset selection.
+  - There is no silent fallback to another profile, dataset or time.
+- **H3. No diagnostic metadata in the API responses.** `mode`, `evaluation_time`, `reference_time` and
+  `dataset` are not added to the API responses in batch A. The frontend needs `as_of` and `freshness`.
+  Tests verify the server configuration and the fixture selection directly, without expanding the
+  public API contract. Diagnostic metadata stays a possible future proposal, to be made with a
+  concrete use case; it is not an implementation decision.
 
 ### Measured evidence (results of one measurement, not decisions and not business rules)
 Measured on 2026-11-21 for the fixture profile with seed 20260401 (period 2026-04-01 to 2026-04-30). The
@@ -118,11 +135,10 @@ seed only.
 - Environment: Windows, Python 3.14.10, the project environment synchronized from the existing lock file.
 
 ### Not decided (open; proposals live in the P3 plan)
-- The start-up checks of the plan, section 4.2, other than the two approved guards (G3).
-- Whether the response states the mode, the `evaluation_time` used, the dataset's `reference_time` and
-  the dataset selected.
-- How the unknown-state test reports a missing state (the plan proposes a failing test with an explicit
-  message), section 4.3.
+- Whether the API ignores or rejects a client-supplied time or dataset parameter: H2 allows either; the
+  choice is made with the owner when batch A is reviewed.
+- Diagnostic metadata in the API responses: not approved (H3); only a possible future proposal with a
+  concrete use case.
 - The details of the development user: the name of the password variable, the link to one fixture chain,
   and the cross-origin handling between Next.js and Django (batch B).
 - The start of batch A, and every dependency, which need the owner's explicit approval.
@@ -141,6 +157,9 @@ seed only.
   Not chosen: P2 stays unchanged and the defective dataset is selected explicitly.
 - **Fixture times (G2):** computing them at run time from the manifest or the generator's rules. Not
   chosen: it would copy generator logic into P3.
+- **A missing state (H1):** skipping the test with a message. Not chosen: a skip can pass unnoticed.
+- **Diagnostic metadata (H3):** stating the mode, the times and the dataset in every response. Not
+  chosen: the frontend does not need it and it would widen the public API contract.
 
 ## Consequences
 - The 24-72h range is `stale`, so the 72-hour threshold has no effect in P3.
@@ -151,3 +170,5 @@ seed only.
   clean demo shows only fresh stock, and the stale and unknown cases need the defective dataset (G1).
 - The unknown state of the defective fixture rests on 2 snapshots. The test strategy of G7 makes a
   change in P2 visible instead of silent.
+- The public API contract of batch A carries no diagnostic metadata (H3). The configuration and the
+  fixture selection are checked by tests and by the start-up checks of H2, not through the API.

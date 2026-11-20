@@ -60,6 +60,9 @@ advice" (Q16); the UI holds no business logic.
 | G5 | `invalid_as_of` is the issue code for a timezone-naive `as_of`. The module layout of section 3 is approved subject to inspecting the existing architecture. A `create_dev_user` management command reads its password from an environment variable and refuses to run when `DEBUG` is false |
 | G6 | Login, logout and `me` are implemented in batch B. Batch A stays fully database-free. The owner's explicit approval is requested before batch B runs PostgreSQL or migrations |
 | G7 | The unknown-state test strategy of section 4.3: pin the fixture profile and seed; verify that all three states are present; do not rely on unspecified random behavior; report explicitly if a future generator change removes the unknown case; P2 is not changed to add unknown rows |
+| H1 | A missing freshness state makes the integration test fail, not skip; the message names the missing state, the pinned profile and seed, and the counts found for fresh, stale and unknown |
+| H2 | An invalid or naive configured timestamp, or a manifest profile that differs from the configured profile, prevents start-up with a clear configuration error. Demo settings have no effect in normal mode. The API ignores or rejects client-supplied time or dataset parameters; the server is the only authority. No silent fallback to another profile, dataset or time |
+| H3 | No `mode`, `evaluation_time`, `reference_time` or `dataset` in the API responses in batch A. Tests verify the server configuration and fixture selection directly. Diagnostic metadata stays a possible future proposal with a concrete use case |
 
 The fixture is generated with `generate_synthetic_data --profile fixture --out synthetic_output/...`
 (git-ignored). The generator produces files only and needs no database.
@@ -160,13 +163,23 @@ Start-up guards (approved, G3): `INVENTORY_DATASET=defective` is allowed only wh
 and the demo time are never used by default or in a production configuration (F3). The frontend never
 overrides either time (F2).
 
-Other start-up checks and response metadata (**proposals**, not separately approved): an invalid or
-timezone-naive time stops start-up with a clear message; the profile named in the manifest must equal the
-configured profile; the demo settings are ignored in normal mode; the API ignores any time or dataset
-parameter it is sent; the response states the mode, the `evaluation_time` used, the dataset's
-`reference_time` and the dataset selected.
+Start-up checks (approved, H2):
 
-Tests (decisions F1, F2, G2, G7):
+- An invalid or timezone-naive configured timestamp prevents start-up with a clear configuration error.
+- The profile named in the dataset's `manifest.json` must match the configured profile; a mismatch
+  prevents start-up.
+- The demo settings have no effect in normal mode.
+- The API ignores or rejects a time or dataset parameter supplied by the client (which of the two is
+  chosen with the owner in the batch A review). The server is the only authority for the evaluation time
+  and the dataset selection.
+- There is no silent fallback to another profile, dataset or time: a problem stops start-up.
+
+No diagnostic metadata in the responses (H3): the API does not return `mode`, `evaluation_time`,
+`reference_time` or `dataset`. The frontend needs `as_of` and `freshness`. The tests check the server
+configuration and the fixture selection directly (for example by calling the settings loader and the
+service), not through the public API.
+
+Tests (decisions F1, F2, G2, G7, H1, H2, H3):
 
 1. **Consistency (F1, G2).** A test generates the fixture profile with the generator (test code only,
    into a temporary directory) and compares the constants with its actual output: the
@@ -178,7 +191,10 @@ Tests (decisions F1, F2, G2, G7):
 3. **Three states without P2.** A service and API test on small CSV files written by the test itself
    proves that fresh, stale and unknown each come out of the adapter, the service and the API,
    independently of the generator.
-4. **Pinned fixture (G1, G7).** Section 4.3.
+4. **Pinned fixture (G1, G7, H1).** Section 4.3.
+5. **Configuration (H2, H3).** Tests of the settings loader and the service: each start-up check stops
+   start-up with a clear error; demo settings have no effect in normal mode; a client-supplied time or
+   dataset parameter changes nothing; the selected profile, dataset and time are the configured ones.
 
 ### 4.3 The unknown-state test strategy (G7)
 
@@ -194,9 +210,9 @@ deterministic and makes a change in P2 visible:
 - Then the test requires that `fresh`, `stale` and `unknown` each appear at least once. Exact counts are
   printed in the test output but not asserted, because they are measured results of this seed and not
   rules.
-- If a state is missing, the test must report it explicitly: **proposal** is a failing test whose message
-  names the missing state, the pinned profile and seed, and the counts found, and says that the P2
-  output changed. It does not skip and does not pass silently.
+- If a state is missing, the test fails (H1); it does not skip and does not pass silently. Its failure
+  message names the missing state, the pinned fixture profile and seed, and the counts found for fresh,
+  stale and unknown.
 - P2 is not changed to add unknown rows. If the unknown case disappears, the owner decides how to
   proceed; a change of the pinned seed or dataset needs approval.
 - Test 3 above keeps proving the three states in P3's own code whatever P2 does.
@@ -231,7 +247,8 @@ and, when present, the issue code.
 | `GET products/` | products of the chain, paginated, searchable by name |
 | `GET inventory/snapshots/?branch=<id>` | per product: `quantity`, `as_of`, `freshness`, `issue` |
 
-No coverage, forecast, alert or alternative endpoint (P5 to P7). Pagination and the exact fields are
+Responses carry no diagnostic metadata (`mode`, `evaluation_time`, `reference_time`, `dataset`; H3). No
+coverage, forecast, alert or alternative endpoint (P5 to P7). Pagination and the exact fields are
 fixed when batch A is reviewed.
 
 ## 7. Measured evidence and the owner's decisions on the findings
@@ -336,7 +353,7 @@ From the roadmap and ADR-0013:
 3. The freshness rule matches section 4.1 in unit tests: 24 h exactly, just above 24 h, missing, naive
    (`invalid_as_of`), future (`future_as_of`) and a very old value; all pure and database-free.
 4. The evaluation time follows section 4.2 and is deterministic in tests; the frontend cannot override
-   either time.
+   either time, and a client-supplied time or dataset parameter changes nothing (H2).
 5. Nothing under `apps/inventory` imports the generator, and the generator is still imported only by its
    command (static test).
 6. No product or inventory model and no migration other than those the P1 skeleton already has.
@@ -347,12 +364,16 @@ From the roadmap and ADR-0013:
 10. All existing tests and CI jobs still pass; the P2 golden files, the P2 manifest and the generator are
     unchanged.
 11. The consistency test passes: the fixed constants match the actual P2 fixture output (F1, G2).
-12. The pinned fixture test (section 4.3) finds fresh, stale and unknown on the defective dataset, or
-    reports explicitly which state is missing; P2 is not changed (F2, G7). Measured on 2026-11-21:
-    97 fresh, 53 stale, 2 unknown (section 7.1).
+12. The pinned fixture test (section 4.3) finds fresh, stale and unknown on the defective dataset. If a
+    state is missing, it fails with a message that names the missing state, the pinned profile and seed,
+    and the counts found (H1); P2 is not changed (F2, G7). Measured on 2026-11-21: 97 fresh, 53 stale,
+    2 unknown (section 7.1).
 13. The default dataset is clean, and the defective dataset cannot be selected by default or when demo
     mode is not allowed (F3, G3).
 14. Batch A needs no database (G6).
+15. Each start-up check of H2 prevents start-up with a clear configuration error, demo settings have no
+    effect in normal mode, and there is no silent fallback to another profile, dataset or time.
+16. The API responses contain no `mode`, `evaluation_time`, `reference_time` or `dataset` (H3).
 
 ## 10. Risks
 
@@ -372,16 +393,17 @@ From the roadmap and ADR-0013:
 
 ## 11. Remaining items that need the owner's decision
 
-The questions of the first drafts (F1 to F3, the time constants, the guards, the tooling, the batches
-and the names) are decided. What remains:
+The questions of the earlier drafts, the report of a missing state (H1), the start-up checks (H2) and the
+response metadata (H3) are decided. What remains:
 
 1. **Start of batch A.** Batch A starts only with the owner's explicit go-ahead. Every dependency, tool
    and CI job needs approval before it is added (G4).
-2. **The report of a missing state** (section 4.3): the proposal is a failing test with an explicit
-   message. The owner required an explicit report; confirm this form.
-3. **The other start-up checks and the response metadata** of section 4.2 (proposals, not separately
-   approved).
-4. **The development user details** (batch B): the name of the password variable, the link to one fixture
-   chain by a setting, and the cross-origin handling between Next.js and Django.
-5. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
+2. **Ignore or reject** a client-supplied time or dataset parameter (H2 allows either): chosen with the
+   owner in the batch A review.
+3. **The development user details** (batch B): the name of the password variable, the link to one
+   fixture chain by a setting, and the cross-origin handling between Next.js and Django.
+4. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
    open design question.
+
+Diagnostic metadata in the responses is not an open item: it is not approved (H3) and stays a possible
+future proposal, to be made with a concrete use case.
