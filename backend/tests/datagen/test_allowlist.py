@@ -191,7 +191,11 @@ def test_import_in_fresh_interpreter_loads_no_framework():
         before = set(sys.modules)
         from apps.datagen.generator import assortment, catalog, config, rng, units, writers
         loaded = {{name.split(".")[0] for name in set(sys.modules) - before}}
-        extra = {{n for n in loaded if n not in sys.stdlib_module_names}}
+        # Platform build data that ``zoneinfo`` -> ``sysconfig`` loads on Linux; part of the stdlib.
+        extra = {{
+            n for n in loaded
+            if n not in sys.stdlib_module_names and not n.startswith("_sysconfigdata")
+        }}
         assert extra <= {{"apps"}}, extra
         """
     )
