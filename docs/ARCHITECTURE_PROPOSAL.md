@@ -178,7 +178,7 @@ produces files, not tables (ADR-0011); P4 loads them.
 | FR-03 | Catalog with ingredient, strength, form, route | `catalog` | `product`, `active_ingredient`, `product_ingredient` | `domain/matching.py` (product profile) | P2 data, P4 |
 | FR-04 | Append-only ledger | `inventory` | `inventory_transaction` | — | P2 data, P4 |
 | FR-05 | Latest snapshot with `as_of` | `inventory` | `inventory_snapshot` | `domain/freshness.py` (stock observation) | P2 data, P4 |
-| FR-06 | Freshness `fresh` / `stale` / `unknown` | `inventory` | `inventory_snapshot.freshness_status`; thresholds in `chain.settings` | `domain/freshness.py` | P5 (Q22 open) |
+| FR-06 | Freshness `fresh` / `stale` / `unknown` | `inventory` | `inventory_snapshot.freshness_status`; thresholds in `chain.settings` | `domain/freshness.py` | P3 (Q22 decided, ADR-0013) |
 | FR-07 | Average daily consumption | `forecasting` | `inventory_transaction`, `branch_reporting_day` → `forecast_result` | `domain/coverage.py` | P5 |
 | FR-08 | Days of cover | `forecasting` | `forecast_result.days_of_cover` | `domain/coverage.py` | P5 |
 | FR-09 | Stock-out risk, configurable thresholds | `forecasting` | `forecast_result.risk_level`; `chain.settings` (Q7) | `domain/coverage.py` | P5 |

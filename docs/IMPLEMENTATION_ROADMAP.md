@@ -44,6 +44,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Objective:** Make the idea tangible and validate screens early.
 - **Deliverables:** Next.js (TypeScript) app: login (stub), branch/product list, stock view with freshness badges, empty/error states; API client types from OpenAPI.
 - **Dependencies:** P2 (data), API contract from P1.
+- **Decisions (ADR-0013, 2026-11-20):** the freshness rule (Q22) is implemented in P3 (`assess_freshness`); the API is read-only and backed by the P2 fixture CSV files through a replaceable adapter (no product or inventory models before P4); the server chooses the evaluation time; login is a real Django session with one development user. The plan is `docs/design/P3_IMPLEMENTATION_PLAN.md` (draft).
 - **Carried over from P2 (owner, 2026-11-20):** verify that `Africa/Cairo` is available in the Docker image, as an environment/runtime verification item (ADR-0012).
 - **Acceptance:** Stale/unknown data is visibly distinguished from fresh; no business logic in UI; basic Playwright smoke test passes.
 - **Risks:** UI built on fake auth/tenancy → rework in P4. Mitigation: keep API contract and permission shape stable.
@@ -58,7 +59,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P5 — Stock Forecasting
 - **Objective:** Detect stock-out risk and estimate coverage and reorder qty.
-- **Deliverables:** Pure domain module (freshness, consumption from reported days only (Q23) and net of returns (Q12, ADR-0011), days of cover, risk level, reorder suggestion); open for P5: how the Q8 28-day window counts days, the minimum reported days for confidence, negative net daily demand (returns exceeding sales) and stockout-censored demand (ADR-0011); service + job; `forecast_result` storage; explanation output; baseline method (e.g. moving average) documented.
+- **Deliverables:** Pure domain module (freshness is implemented in P3, ADR-0013, and reused here; consumption from reported days only (Q23) and net of returns (Q12, ADR-0011), days of cover, risk level, reorder suggestion); open for P5: how the Q8 28-day window counts days, the minimum reported days for confidence, negative net daily demand (returns exceeding sales) and stockout-censored demand (ADR-0011); service + job; `forecast_result` storage; explanation output; baseline method (e.g. moving average) documented.
 - **Dependencies:** P2, P4.
 - **Carried over from P2 (owner, 2026-11-20):** cross-platform (Windows and Linux) verification of the demo profile output; P2 verified the fixture profile only (ADR-0012).
 - **Acceptance:** Golden-dataset tests; stale/unknown stock ⇒ low confidence and never "confirmed"; zero/sparse history handled; outliers and duplicates handled per documented rule; results reproducible.
