@@ -150,8 +150,11 @@ synthetic CSV files.
   Every other query parameter is rejected with HTTP 400 (H8).
 - **H10. Details of the query parameters.**
   - `format` is rejected with HTTP 400. The API is JSON-only.
-  - `page_size` is allowed. Its default and its maximum are set during the batch A review, before
-    implementation.
+  - `page_size` is allowed with a **default of 50** and a **maximum of 200** (batch A review,
+    2026-12-06). A value of 0, a non-numeric value or a value above the maximum returns HTTP 400;
+    nothing is clamped silently.
+  - `search` is a case-insensitive substring match on the product name, limited to **100 characters**
+    (batch A review, 2026-12-06). A longer value returns HTTP 400 and is never truncated.
   - `branch` is required for the inventory snapshots. A missing `branch` returns HTTP 400.
   - An invalid value of a supported query parameter returns HTTP 400 in the consistent API error
     format, including a page number beyond the available range.
@@ -175,8 +178,6 @@ seed only.
 - Environment: Windows, Python 3.14.10, the project environment synchronized from the existing lock file.
 
 ### Not decided (open; proposals live in the P3 plan)
-- The default and the maximum of `page_size` (H10): set during the batch A review, before
-  implementation.
 - The query-parameter policy of the batch B authentication endpoints (H11): defined and approved
   during batch B planning, before those endpoints are implemented.
 - Diagnostic metadata in the API responses: not approved (H3); only a possible future proposal with a

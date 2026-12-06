@@ -4,6 +4,7 @@
 differ from the ones the domain returns. ``chain_id`` is never exposed.
 """
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from domain.freshness import FreshnessIssue, FreshnessStatus
@@ -38,10 +39,19 @@ class ErrorSerializer(serializers.Serializer):
     code = serializers.CharField()
 
 
+@extend_schema_field({"type": "string", "format": "uri-reference"})
+class RelativeURLField(serializers.CharField):
+    """A URL relative to the API root, for example ``/api/v1/products/?page=2``; null at the edges.
+
+    The pagination links are relative, so the schema documents ``uri-reference`` and not
+    ``URLField``'s absolute ``uri``.
+    """
+
+
 class _Envelope(serializers.Serializer):
     count = serializers.IntegerField()
-    next = serializers.URLField(allow_null=True)
-    previous = serializers.URLField(allow_null=True)
+    next = RelativeURLField(allow_null=True)
+    previous = RelativeURLField(allow_null=True)
 
 
 class BranchPageSerializer(_Envelope):

@@ -69,7 +69,7 @@ advice" (Q16); the UI holds no business logic.
 | H7 | The API rejects all of these query parameters with HTTP 400: `time`, `dataset`, `evaluation_time`, `reference_time` and `mode`. The server stays the only authority for these settings. Each parameter is documented and tested explicitly |
 | H8 | Each read-only data endpoint explicitly allows its documented and supported query parameters, keeps rejecting the five of H7, and rejects any other unrecognized query parameter with HTTP 400 and a consistent error without internal details. Documented and tested: a valid supported parameter works, each H7 parameter is rejected, an arbitrary unknown parameter such as `foo` is rejected, a misspelled supported parameter is rejected. The complete allowed list of each endpoint is listed before implementation (section 6) |
 | H9 | Allowed query parameters: `GET /api/v1/branches/` none; `GET /api/v1/products/` `page`, `page_size`, `search`; `GET /api/v1/inventory/snapshots/` `branch`, `page`, `page_size`. Everything else is rejected (H8) |
-| H10 | `format` is rejected with HTTP 400 (the API is JSON-only). `page_size` is allowed; its default and maximum are set during the batch A review, before implementation. `branch` is required for the snapshots; a missing `branch` returns HTTP 400. An invalid value of a supported parameter returns HTTP 400 in the consistent error format, including a page beyond the available range |
+| H10 | `format` is rejected with HTTP 400 (the API is JSON-only). `page_size` is allowed with a default of 50 and a maximum of 200 (batch A review, 2026-12-06); a value of 0, a non-numeric value or a value above the maximum returns HTTP 400, never a silent clamp. `search` is limited to 100 characters; a longer value returns HTTP 400 and is never truncated. `branch` is required for the snapshots; a missing `branch` returns HTTP 400. An invalid value of a supported parameter returns HTTP 400 in the consistent error format, including a page beyond the available range |
 | H11 | H8 stays scoped to the read-only data endpoints of batch A. The query-parameter policy of the authentication endpoints is defined and approved during batch B planning, before those endpoints are implemented |
 
 The fixture is generated with `generate_synthetic_data --profile fixture --out synthetic_output/...`
@@ -322,7 +322,7 @@ approved (H9).
 | Endpoint | Allowed query parameters | Notes |
 |---|---|---|
 | `GET branches/` | none | at most 30 branches per chain in the demo (Q9), so no pagination |
-| `GET products/` | `page`, `page_size`, `search` | `search` filters by name; 2,000 products per chain in the demo, so the list is paginated |
+| `GET products/` | `page`, `page_size`, `search` | `search` filters by name and is limited to 100 characters; 2,000 products per chain in the demo, so the list is paginated |
 | `GET inventory/snapshots/` | `branch`, `page`, `page_size` | `branch` is required (H10); one demo branch holds about 1,100 product pairs |
 
 Not in the baseline, so not allowed: a freshness filter, sorting (`ordering`) and any filter other than
@@ -334,12 +334,16 @@ Decided details (H10):
    content negotiation and answers 404 for an unknown format, so reaching the 400 of H8 needs that
    override disabled (`URL_FORMAT_OVERRIDE`). This is how batch A reaches the decision; the decision is
    the 400.
-2. **`page_size`** is allowed. DRF does not enable it by default, so batch A enables it. The default and
-   the maximum are set during the batch A review, before implementation.
+2. **`page_size`** is allowed. DRF does not enable it by default, so batch A enables it. The default is
+   **50** and the maximum is **200** (batch A review, 2026-12-06). `page=abc`, `page=0`,
+   `page_size=0`, a non-numeric `page_size` and a `page_size` above the maximum all return HTTP 400.
 3. **`branch`** is required on the snapshots. A request without it returns HTTP 400.
 4. **Invalid values** of a supported parameter (for example `page=abc` or a page past the end) return
    HTTP 400 in the consistent error format. DRF's default for a page out of range is 404; batch A turns
    it into the 400 of this decision.
+5. **`search`** is a case-insensitive substring match on the product name, limited to **100 characters**
+   (batch A review, 2026-12-06). A longer value returns HTTP 400; it is never truncated and never
+   silently ignored.
 
 **Authentication endpoints (H11).** This policy covers the read-only data endpoints of batch A. The
 query-parameter policy of the authentication endpoints is defined and approved during batch B planning,
@@ -517,14 +521,15 @@ scope of H8. What remains:
 
 1. **Start of batch A.** Batch A starts only with the owner's explicit go-ahead. Every dependency, tool
    and CI job needs approval before it is added (G4).
-2. **The default and the maximum `page_size`** (H10): set during the batch A review, before
-   implementation.
-3. **The development user details** (batch B): the name of the password variable, the link to one
+2. **The development user details** (batch B): the name of the password variable, the link to one
    fixture chain by a setting, and the cross-origin handling between Next.js and Django.
-4. **The query-parameter policy of the authentication endpoints** (H11): defined and approved during
+3. **The query-parameter policy of the authentication endpoints** (H11): defined and approved during
    batch B planning, before those endpoints are implemented.
-5. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
+4. **Before batch B:** the explicit approval to run PostgreSQL and `migrate` (G6). This is a gate, not an
    open design question.
+
+The `page_size` default (50) and maximum (200) were decided in the batch A review on 2026-12-06 and are
+recorded in ADR-0013 (H10); they are no longer an open item.
 
 Diagnostic metadata in the responses is not an open item: it is not approved (H3) and stays a possible
 future proposal, to be made with a concrete use case.

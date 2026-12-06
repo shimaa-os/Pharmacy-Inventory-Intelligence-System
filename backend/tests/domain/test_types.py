@@ -130,7 +130,7 @@ def test_alternative_candidate_has_no_review_state():
 # Functions the domain modules may hold. ``freshness`` got the Q22 rule in P3 (ADR-0013, A);
 # ``coverage`` and ``matching`` stay types-only until P5/P6 add logic: extend this deliberately.
 ALLOWED_FUNCTIONS = {
-    "domain.freshness": {"assess_freshness", "_is_aware", "_unknown"},
+    "domain.freshness": {"assess_freshness", "is_timezone_aware", "_unknown"},
     "domain.coverage": set(),
     "domain.matching": set(),
 }

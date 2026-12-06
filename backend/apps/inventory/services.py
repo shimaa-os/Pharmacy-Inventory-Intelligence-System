@@ -11,6 +11,7 @@ from domain.freshness import (
     FreshnessPolicy,
     StockObservation,
     assess_freshness,
+    is_timezone_aware,
 )
 
 from .runtime import InventoryRuntime
@@ -37,7 +38,7 @@ def snapshot_items(
     for row in runtime.dataset.snapshots_by_branch[branch_id]:
         observation = StockObservation(row.quantity, row.as_of, row.as_of_malformed)
         assessment = assess_freshness(observation, evaluation_time, policy)
-        valid = row.as_of is not None and row.as_of.tzinfo is not None
+        valid = row.as_of is not None and is_timezone_aware(row.as_of)
         items.append(
             SnapshotItem(
                 product_id=row.product_id,

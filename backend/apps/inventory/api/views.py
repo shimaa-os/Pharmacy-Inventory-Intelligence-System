@@ -18,7 +18,7 @@ from ..services import snapshot_items
 from .clock import evaluation_time
 from .errors import invalid_parameter, missing_parameter
 from .pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, StandardPagination, single_page
-from .params import QueryParameterAllowListMixin
+from .params import SEARCH_MAX_LENGTH, QueryParameterAllowListMixin
 from .serializers import (
     BranchPageSerializer,
     BranchSerializer,
@@ -39,7 +39,10 @@ PAGE_SIZE = OpenApiParameter(
     description=f"Items per page: 1 to {MAX_PAGE_SIZE}, default {DEFAULT_PAGE_SIZE}.",
 )
 SEARCH = OpenApiParameter(
-    "search", OpenApiTypes.STR, OpenApiParameter.QUERY, description="Part of a product name."
+    "search",
+    OpenApiTypes.STR,
+    OpenApiParameter.QUERY,
+    description=f"Part of a product name, at most {SEARCH_MAX_LENGTH} characters.",
 )
 BRANCH = OpenApiParameter(
     "branch", OpenApiTypes.STR, OpenApiParameter.QUERY, required=True, description="A branch id."
@@ -68,7 +71,10 @@ class ProductListView(QueryParameterAllowListMixin, APIView):
         responses={200: ProductPageSerializer, **ERRORS},
     )
     def get(self, request):
-        products = get_runtime().dataset.search_products(request.query_params.get("search"))
+        search = request.query_params.get("search")
+        if search is not None and len(search) > SEARCH_MAX_LENGTH:
+            raise invalid_parameter("search")
+        products = get_runtime().dataset.search_products(search)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(list(products), request, view=self)
         return paginator.get_paginated_response(ProductSerializer(page, many=True).data)

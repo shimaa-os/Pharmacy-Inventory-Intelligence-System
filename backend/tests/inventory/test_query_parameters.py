@@ -10,7 +10,7 @@ plus ``format``, the cross-endpoint cases and the shape of every rejection.
 
 import pytest
 
-from apps.inventory.api.params import SERVER_CONTROLLED_PARAMETERS
+from apps.inventory.api.params import SEARCH_MAX_LENGTH, SERVER_CONTROLLED_PARAMETERS
 from apps.inventory.api.views import BranchListView, ProductListView, SnapshotListView
 
 from .helpers import make_runtime, standard_snapshots, write_dataset
@@ -173,6 +173,29 @@ def test_a_misspelled_branch_does_not_even_reach_the_missing_branch_error(api):
     """The allow-list runs first: ``brnach`` is unsupported, not 'branch is missing'."""
     response = api.get(SNAPSHOTS, {"brnach": "b1"})
     assert response.json()["code"] == "unsupported_query_parameter"
+
+
+# ---- an allowed parameter with an out-of-range value: the ``search`` cap (F5) ---------------
+
+
+def test_a_search_of_exactly_the_maximum_length_is_accepted(api):
+    response = api.get(PRODUCTS, {"search": "a" * SEARCH_MAX_LENGTH})
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("extra", [1, 1000])
+def test_a_search_longer_than_the_maximum_is_rejected_with_400(api, extra):
+    response = api.get(PRODUCTS, {"search": "a" * (SEARCH_MAX_LENGTH + extra)})
+    assert response.status_code == 400
+    data = response.json()
+    assert set(data) == {"detail", "code"}
+    assert data["code"] == "invalid_query_parameter"
+    assert "'search'" in data["detail"]
+
+
+def test_a_rejected_search_returns_no_results_and_leaks_nothing(api):
+    text = api.get(PRODUCTS, {"search": "z" * (SEARCH_MAX_LENGTH + 1)}).content.decode("utf-8")
+    assert "results" not in text and ".csv" not in text and "Traceback" not in text
 
 
 # ---- a parameter allowed on one endpoint is not allowed on another -------------------------

@@ -11,6 +11,10 @@ from .errors import unsupported_parameters
 
 SERVER_CONTROLLED_PARAMETERS = ("time", "dataset", "evaluation_time", "reference_time", "mode")
 
+# ``search`` is a case-insensitive substring match on the product name. The cap keeps one request
+# bounded; longer input is rejected (HTTP 400) and never silently truncated.
+SEARCH_MAX_LENGTH = 100
+
 
 class QueryParameterAllowListMixin:
     allowed_query_params: frozenset[str] = frozenset()

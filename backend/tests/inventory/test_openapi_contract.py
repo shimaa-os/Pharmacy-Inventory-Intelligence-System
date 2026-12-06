@@ -67,6 +67,16 @@ def test_page_and_page_size_are_integers_and_search_is_a_string(schema, path):
         assert "50" in documented["page_size"]["description"]
     if "search" in documented:
         assert documented["search"]["schema"]["type"] == "string"
+        assert "100" in documented["search"]["description"]
+
+
+@pytest.mark.parametrize("page", ["BranchPage", "ProductPage", "SnapshotPage"])
+def test_the_pagination_links_are_documented_as_relative_urls(schema, page):
+    """F6: the links really are relative (``/api/v1/...``), so the schema says ``uri-reference``."""
+    properties = schema["components"]["schemas"][page]["properties"]
+    for name in ("next", "previous"):
+        assert properties[name]["format"] == "uri-reference"
+        assert properties[name]["nullable"] is True
 
 
 def test_none_of_the_rejected_parameters_is_documented_as_accepted(schema):

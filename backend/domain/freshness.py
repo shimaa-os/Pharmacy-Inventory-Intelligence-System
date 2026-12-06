@@ -71,7 +71,13 @@ class FreshnessAssessment:
     issue: FreshnessIssue | None = None
 
 
-def _is_aware(value: datetime) -> bool:
+def is_timezone_aware(value: datetime) -> bool:
+    """True when ``value`` carries a usable UTC offset, not merely a ``tzinfo`` object.
+
+    One definition for the whole codebase: the domain classifies ``unknown``/``invalid_as_of`` with
+    it, and the service uses the same helper to decide whether the response may show ``as_of``, so
+    the API can never call a timestamp valid that the domain calls invalid.
+    """
     return value.tzinfo is not None and value.utcoffset() is not None
 
 
@@ -79,14 +85,14 @@ def assess_freshness(
     observation: StockObservation, now: datetime, policy: FreshnessPolicy
 ) -> FreshnessAssessment:
     """Classify one observation as of ``now``. ``now`` must be timezone-aware."""
-    if not _is_aware(now):
+    if not is_timezone_aware(now):
         raise ValueError("now must be timezone-aware")
     if observation.as_of_malformed:
         return _unknown(FreshnessIssue.INVALID_AS_OF)
     as_of = observation.as_of
     if as_of is None:
         return _unknown(FreshnessIssue.MISSING_AS_OF)
-    if not _is_aware(as_of):
+    if not is_timezone_aware(as_of):
         return _unknown(FreshnessIssue.INVALID_AS_OF)
     if as_of > now:
         return _unknown(FreshnessIssue.FUTURE_AS_OF)
