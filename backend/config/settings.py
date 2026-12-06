@@ -11,6 +11,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env(
     DJANGO_DEBUG=(bool, False),
     DJANGO_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
+    # Seconds to wait for the database to accept a connection. psycopg's own default is 130 s
+    # per address and Django tries two database names, so an unreachable host used to cost the
+    # whole test suite ~520 s (diagnosed 2026-12-06). A reachable database connects in ms.
+    DB_CONNECT_TIMEOUT=(int, 5),
 )
 environ.Env.read_env(BASE_DIR / ".env", overwrite=False)
 
@@ -69,7 +73,12 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 # PostgreSQL only (local Docker now; Supabase later = change DATABASE_URL).
+DB_CONNECT_TIMEOUT = env.int("DB_CONNECT_TIMEOUT")
 DATABASES = {"default": env.db("DATABASE_URL")}
+# Bound every connection attempt so an unreachable host fails in seconds, not minutes.
+# ``setdefault`` keeps a ``?connect_timeout=`` given in DATABASE_URL, so one environment can
+# tighten or relax the limit without a code change.
+DATABASES["default"].setdefault("OPTIONS", {}).setdefault("connect_timeout", DB_CONNECT_TIMEOUT)
 
 # Custom user model: must be set before the first migrate (see docs/design/ACCOUNTS_USER.md).
 AUTH_USER_MODEL = "accounts.User"
