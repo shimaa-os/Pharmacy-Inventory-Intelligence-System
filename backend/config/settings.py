@@ -4,6 +4,8 @@ from pathlib import Path
 
 import environ
 
+from apps.inventory.config import ENV_NAMES, load_inventory_config
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env(
@@ -101,7 +103,19 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": _API_RENDERERS,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # One error format for the whole API: {"detail": "...", "code": "..."} (ADR-0013).
+    "EXCEPTION_HANDLER": "config.api_errors.exception_handler",
+    # The API is JSON-only: ``?format=`` is not consumed by DRF, so the inventory views reject it
+    # as an unsupported query parameter (ADR-0013 H10).
+    "URL_FORMAT_OVERRIDE": None,
 }
+
+# P3 inventory read API (ADR-0013). None unless INVENTORY_DATA_DIR is set: then no URL is mounted
+# and nothing is loaded. When it is set, a wrong value stops start-up (ImproperlyConfigured); the
+# dataset files are validated in AppConfig.ready().
+INVENTORY = load_inventory_config(
+    {name: env.str(name, default=None) for name in ENV_NAMES}, debug=DEBUG
+)
 
 # Minimal logging (audit F10): application loggers write to the console with a timestamp, level and
 # logger name. Only the project's own packages are configured; Django's and third-party loggers keep

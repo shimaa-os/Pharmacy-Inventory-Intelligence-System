@@ -127,12 +127,21 @@ def test_alternative_candidate_has_no_review_state():
     assert names == {"source_product_id", "candidate_product_id", "matched_on", "differences"}
 
 
+# Functions the domain modules may hold. ``freshness`` got the Q22 rule in P3 (ADR-0013, A);
+# ``coverage`` and ``matching`` stay types-only until P5/P6 add logic: extend this deliberately.
+ALLOWED_FUNCTIONS = {
+    "domain.freshness": {"assess_freshness", "_is_aware", "_unknown"},
+    "domain.coverage": set(),
+    "domain.matching": set(),
+}
+
+
 @pytest.mark.parametrize("module", MODULES, ids=lambda m: m.__name__)
-def test_no_functions_yet_guard(module):
-    """Temporary guard: this phase defines types only. Remove deliberately when P5/P6 add logic."""
-    functions = [
+def test_domain_functions_guard(module):
+    """Guard: only the agreed functions exist. Extend ``ALLOWED_FUNCTIONS`` deliberately."""
+    functions = {
         name
         for name, obj in inspect.getmembers(module, inspect.isfunction)
         if obj.__module__ == module.__name__
-    ]
-    assert functions == []
+    }
+    assert functions == ALLOWED_FUNCTIONS[module.__name__]
