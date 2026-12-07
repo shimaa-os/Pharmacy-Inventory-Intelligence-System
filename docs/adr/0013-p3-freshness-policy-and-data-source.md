@@ -5,9 +5,13 @@ Accepted - 2026-11-20, owner approval of decisions 1 to 4 and clarifications A t
 the P3 planning review, and of clarifications F1 to F5, given in the review of the first P3 plan draft.
 Clarifications G1 to G7, given on 2026-11-21 after the review of the measurement of the fixture data, and
 H1 to H11, given on 2026-11-21 in the review of the remaining planning items, are also owner decisions.
+The batch B decisions D1 to D6, given on 2026-12-07 in the review of
+`docs/design/P3_BATCH_B_PLAN.md`, are owner decisions with the additions recorded here. D7 is
+**pending the owner's approval** and D8 is a **recommendation, not an approved decision**; neither is
+implemented.
 ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left open) and adds the P3
-decisions. Everything under "Measured evidence" and "Not decided" is **not** an owner
-decision.
+decisions. Everything under "Measured evidence", "Not decided" and the D7/D8 entries is **not** an
+owner decision.
 
 ## Context
 P3 shows stock with freshness badges before the database exists (Q11, ADR-0007: P3 before P4, on a
@@ -160,7 +164,52 @@ synthetic CSV files.
     format, including a page number beyond the available range.
 - **H11. The authentication endpoints.** H8 stays scoped to the read-only data endpoints of batch A.
   The query-parameter policy of the authentication endpoints is defined and approved during batch B
-  planning, before those endpoints are implemented.
+  planning, before those endpoints are implemented. **Closed by D1 on 2026-12-07:** no query
+  parameters at all, and every parameter, including `format`, is rejected with HTTP 400 using the same
+  allow-list as the read-only endpoints. The allow-list mixin and the query-parameter error
+  constructors move to `config/api_params.py`, and `apps/inventory` re-exports them.
+
+### Batch B decisions approved on 2026-12-07
+
+The full analysis, options and trade-offs are in `docs/design/P3_BATCH_B_PLAN.md`, sections 2 and 3.
+This list is the decision record; the plan is the reasoning.
+
+- **D1 (closes H11).** The four authentication endpoints accept no query parameters. Same allow-list
+  and same HTTP 400 error format as H8/H10. The allow-list mixin and its three error constructors move
+  from `apps/inventory/` to `config/api_params.py`; the inventory modules re-export the names.
+- **D2. The development user's settings.** `DEV_USER_EMAIL` (default `dev@example.com`) and
+  `DEV_USER_PASSWORD` (**no default**). `create_dev_user` refuses to run when `DEBUG` is false, refuses
+  without the password, never prints or writes it, and requires a password that passes Django's
+  configured validators. `backend/.env.example` documents `DEV_USER_PASSWORD=` with an empty value.
+- **D3. `DEV_USER_CHAIN_ID`.** The development user's chain is an environment setting, validated at
+  start-up against the configured inventory chain. A mismatch is fail-closed: `ImproperlyConfigured`
+  at start-up, no fallback, no warning-only mode, no silent default. P4 replaces it with real tenancy.
+- **D4. Same-origin, cookies and HTTPS.** The browser talks only to the Next.js origin; the Next.js
+  server proxies `/api/*` to Django, in development **and** in production. No CORS dependency. Session
+  and CSRF cookies are `HttpOnly=True` and `SameSite=Lax`, with `Secure=True` when `DEBUG` is false.
+  HTTPS terminates at the proxy in front of Django, and `SECURE_PROXY_SSL_HEADER` is configured when
+  that proxy is added (a batch D gate). A test asserts that `DEBUG=False` implies `Secure=True` for
+  both cookies.
+- **D4.1. Sending the CSRF token with an `HttpOnly` CSRF cookie.** Because JavaScript cannot read the
+  cookie and D5 forbids returning the token in a body, the same-origin proxy reads the `csrftoken`
+  cookie **on the server** and sets `X-CSRFToken` on the request it forwards to Django. Django still
+  performs its normal double-submit and `Origin`/`Host` checks. `SameSite=Lax` keeps the cookie off
+  cross-site `POST`s; the `Origin` check is an independent second guard; token rotation at login needs
+  no client code because the proxy re-reads the cookie on every request. The honest cost is that the
+  proxy becomes security-relevant, so the flow is tested through the proxy; `HttpOnly` here is
+  defence in depth, not a fix for a vulnerability, and the flag is not weakened.
+- **D5. `GET /api/v1/auth/csrf/`.** GET only, `AllowAny`, **204 No Content** with no response data; it
+  exists only to set the `csrftoken` cookie. Any other method is `405 method_not_allowed`; any query
+  parameter is HTTP 400. It never returns the token.
+- **D6. Failed-login responses.** Wrong credentials give 401 `authentication_failed`; missing or
+  malformed fields give 400 `validation_error`; an anonymous `me` gives 403 `not_authenticated`.
+  An unknown email and a wrong password are indistinguishable: same status, same code, same message
+  and comparable timing. The implementation relies on `ModelBackend` hashing the password even when
+  the user does not exist, and a test asserts identical status and body rather than adding a second
+  dummy hash.
+- **D6.1. The HTTP contract.** `login` returns 200 `{id, email}` and sets the session cookie; `logout`
+  returns 204 and flushes the session server-side; `me` returns 200 `{id, email}` and nothing else.
+  `login` and `logout` require CSRF; `csrf` and `me` do not. The endpoint table is plan section 3.
 
 ### Measured evidence (results of one measurement, not decisions and not business rules)
 Measured on 2026-11-21 for the fixture profile with seed 20260401 (period 2026-04-01 to 2026-04-30). The
@@ -178,15 +227,20 @@ seed only.
 - Environment: Windows, Python 3.14.10, the project environment synchronized from the existing lock file.
 
 ### Not decided (open; proposals live in the P3 plan)
-- The query-parameter policy of the batch B authentication endpoints (H11): defined and approved
-  during batch B planning, before those endpoints are implemented. Proposal: D1 of
-  `docs/design/P3_BATCH_B_PLAN.md`.
+- **D7. Login brute-force protection: pending the owner's approval, not implemented.** The plan lists
+  the options, the failure modes and the recommendation (two DRF throttle scopes on login, per-IP and
+  per-account, exponential backoff rather than a hard lockout, reusing the 429 `throttled` code). It
+  needs a shared cache once more than one Django process runs, and trusted-proxy handling before
+  `X-Forwarded-For` can be used. Nothing is coded until the owner decides.
+- **D8. Session lifetime and logout invalidation: recommendation only, not approved.** The plan
+  recommends a 30-minute idle timeout, an 8-hour absolute maximum, an explicit "session expired" state
+  in the UI, server-side logout invalidation, a browser-session cookie, and no background refresh.
+  The current code keeps Django's defaults and no session setting is changed without approval.
 - Diagnostic metadata in the API responses: not approved (H3); only a possible future proposal with a
   concrete use case.
-- The details of the development user: the name of the password variable, the link to one fixture chain,
-  and the cross-origin handling between Next.js and Django (batch B). Proposals: D2-D4 of
-  `docs/design/P3_BATCH_B_PLAN.md`.
 - The start of batch A, and every dependency, which need the owner's explicit approval.
+- The frontend npm dependencies: the exact package list with versions is presented for review before
+  the first `npm install` (G4).
 - The Docker `Africa/Cairo` check is carried over from P2 (ADR-0012) and stays a P3 item.
 
 ## Alternatives
@@ -238,5 +292,14 @@ seed only.
   agree, so a new supported parameter is added to both.
 - The snapshot endpoint needs `branch`: a request without it fails with HTTP 400 (H10). A page beyond
   the available range is HTTP 400 and not the DRF default 404, and `format` is HTTP 400.
-- The batch B authentication endpoints have no query-parameter policy yet (H11); it is decided before
-  they are implemented.
+- The batch B authentication endpoints have no query parameter (D1). The public contract of batch B is
+  the plan's section 3 table; `me` returns only `id` and `email`.
+- Batch B is same-origin only (D4). Production must keep the same shape; adding CORS later would be a
+  contract change, not a configuration tweak.
+- An `HttpOnly` CSRF cookie moves the "attach the token" step into our proxy (D4.1). The proxy is
+  therefore security-relevant and is covered by a test that the token is set from the cookie and not
+  set when the cookie is absent.
+- `create_dev_user` cannot run against production settings (D2), and a `DEV_USER_CHAIN_ID` mismatch
+  stops start-up (D3). Both are fail-closed by design.
+- Brute-force protection (D7) and any session-lifetime change (D8) remain open; the shipped behaviour
+  is Django's default for both.
