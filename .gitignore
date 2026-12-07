@@ -8,5 +8,8 @@ node_modules/
 .next/
 db.sqlite3
 
+# Editor settings are per-machine and deliberately never committed
+.vscode/
+
 # Synthetic data written by the generate_synthetic_data command (never commit it)
 synthetic_output/
