@@ -179,11 +179,13 @@ seed only.
 
 ### Not decided (open; proposals live in the P3 plan)
 - The query-parameter policy of the batch B authentication endpoints (H11): defined and approved
-  during batch B planning, before those endpoints are implemented.
+  during batch B planning, before those endpoints are implemented. Proposal: D1 of
+  `docs/design/P3_BATCH_B_PLAN.md`.
 - Diagnostic metadata in the API responses: not approved (H3); only a possible future proposal with a
   concrete use case.
 - The details of the development user: the name of the password variable, the link to one fixture chain,
-  and the cross-origin handling between Next.js and Django (batch B).
+  and the cross-origin handling between Next.js and Django (batch B). Proposals: D2-D4 of
+  `docs/design/P3_BATCH_B_PLAN.md`.
 - The start of batch A, and every dependency, which need the owner's explicit approval.
 - The Docker `Africa/Cairo` check is carried over from P2 (ADR-0012) and stays a P3 item.
 
