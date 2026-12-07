@@ -6,12 +6,11 @@ the P3 planning review, and of clarifications F1 to F5, given in the review of t
 Clarifications G1 to G7, given on 2026-11-21 after the review of the measurement of the fixture data, and
 H1 to H11, given on 2026-11-21 in the review of the remaining planning items, are also owner decisions.
 The batch B decisions D1 to D6, given on 2026-12-07 in the review of
-`docs/design/P3_BATCH_B_PLAN.md`, are owner decisions with the additions recorded here. D7 is
-**pending the owner's approval** and D8 is a **recommendation, not an approved decision**; neither is
-implemented.
+`docs/design/P3_BATCH_B_PLAN.md`, are owner decisions with the additions recorded here. D7 and D8
+were **approved with modifications on 2026-12-07** in the follow-up review of the same day; their
+approved text is recorded here.
 ADR-0007 is not edited: this ADR resolves Q22 (the freshness gap that Q5 left open) and adds the P3
-decisions. Everything under "Measured evidence", "Not decided" and the D7/D8 entries is **not** an
-owner decision.
+decisions. Everything under "Measured evidence" and "Not decided" is **not** an owner decision.
 
 ## Context
 P3 shows stock with freshness badges before the database exists (Q11, ADR-0007: P3 before P4, on a
@@ -210,6 +209,23 @@ This list is the decision record; the plan is the reasoning.
 - **D6.1. The HTTP contract.** `login` returns 200 `{id, email}` and sets the session cookie; `logout`
   returns 204 and flushes the session server-side; `me` returns 200 `{id, email}` and nothing else.
   `login` and `logout` require CSRF; `csrf` and `me` do not. The endpoint table is plan section 3.
+- **D7. Login brute-force protection (approved with modifications).** A custom failed-attempt
+  throttle on login: only failed authentications count (never successful ones), with
+  **5 failures / 15 minutes per account** and **50 / 15 minutes per IP**. Every counter has a TTL,
+  the response is `429 throttled` with `Retry-After`, and there is no permanent lockout. The account
+  key is a SHA-256 of the normalized email; the IP key is `REMOTE_ADDR`. `X-Forwarded-For` is never
+  read until a trusted proxy is configured explicitly. Production (`DEBUG=False`) must use a shared
+  cache: the start-up check refuses `LocMemCache`. Redis is not added; a shared cache (and any new
+  infrastructure) needs a separate approval. DRF's cache operations are not atomic across processes,
+  which is documented as a bounded race, not a bypass of an account limit.
+- **D8. Session lifetime (approved with modifications).** A 30-minute idle timeout
+  (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`), an **independent 8-hour
+  absolute lifetime** stored as `login_at` in the session and enforced by middleware on every
+  `/api/` request, database-backed sessions, server-side flush on logout, session-key rotation at
+  login, a browser-session cookie with `HttpOnly`, `SameSite=Lax` and `Secure` when `DEBUG` is
+  false, and no refresh tokens. Expired absolute lifetime returns **401 `session_expired`**; a
+  session without `login_at` is treated as expired. Anonymous requests keep the documented
+  `403 not_authenticated`. The frontend redirects to login with the session-expired message.
 
 ### Measured evidence (results of one measurement, not decisions and not business rules)
 Measured on 2026-11-21 for the fixture profile with seed 20260401 (period 2026-04-01 to 2026-04-30). The
@@ -227,20 +243,13 @@ seed only.
 - Environment: Windows, Python 3.14.10, the project environment synchronized from the existing lock file.
 
 ### Not decided (open; proposals live in the P3 plan)
-- **D7. Login brute-force protection: pending the owner's approval, not implemented.** The plan lists
-  the options, the failure modes and the recommendation (two DRF throttle scopes on login, per-IP and
-  per-account, exponential backoff rather than a hard lockout, reusing the 429 `throttled` code). It
-  needs a shared cache once more than one Django process runs, and trusted-proxy handling before
-  `X-Forwarded-For` can be used. Nothing is coded until the owner decides.
-- **D8. Session lifetime and logout invalidation: recommendation only, not approved.** The plan
-  recommends a 30-minute idle timeout, an 8-hour absolute maximum, an explicit "session expired" state
-  in the UI, server-side logout invalidation, a browser-session cookie, and no background refresh.
-  The current code keeps Django's defaults and no session setting is changed without approval.
 - Diagnostic metadata in the API responses: not approved (H3); only a possible future proposal with a
   concrete use case.
 - The start of batch A, and every dependency, which need the owner's explicit approval.
-- The frontend npm dependencies: the exact package list with versions is presented for review before
-  the first `npm install` (G4).
+- The frontend npm dependencies: the exact package list with versions was approved on 2026-12-07 and
+  is installed exactly as approved (plan section 5).
+- A shared cache for production login throttling (D7). The settings accept `CACHE_URL`, but adding
+  Redis or any other service needs a separate approval and is not part of batch B.
 - The Docker `Africa/Cairo` check is carried over from P2 (ADR-0012) and stays a P3 item.
 
 ## Alternatives
@@ -301,5 +310,8 @@ seed only.
   set when the cookie is absent.
 - `create_dev_user` cannot run against production settings (D2), and a `DEV_USER_CHAIN_ID` mismatch
   stops start-up (D3). Both are fail-closed by design.
-- Brute-force protection (D7) and any session-lifetime change (D8) remain open; the shipped behaviour
-  is Django's default for both.
+- Login throttling (D7) counts only failures and expires its counters, so it slows guessing without
+  creating a permanent lockout. Production refuses a per-process cache, so multi-worker deployments
+  need a shared cache before they can start; development keeps `LocMemCache`.
+- Sessions expire after 30 idle minutes and, independently, 8 hours after login (D8). The absolute
+  clock is wall-clock time: system clock changes shift the boundary.

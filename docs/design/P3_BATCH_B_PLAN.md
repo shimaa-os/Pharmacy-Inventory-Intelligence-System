@@ -1,8 +1,8 @@
 # P3 batch B plan - frontend skeleton and login
 
-**Status:** D1-D6 **approved by the owner on 2026-12-07**, with the additions recorded below.
-D7 is **pending approval**; D8 is a **recommendation, not approved**. ADR-0013 records the same
-status. Nothing in this document is implemented beyond what the sections below say.
+**Status:** D1-D8 **approved by the owner on 2026-12-07**, with the additions recorded below.
+D7 and D8 were approved with modifications in the follow-up review of the same day; the approved
+text is in their sections. ADR-0013 records the same status.
 
 ## 1. Scope
 
@@ -168,55 +168,67 @@ of its own.
 Trade-off: 401 can read as "session expired" to some clients. The frontend distinguishes "wrong
 password" from "not signed in" by the endpoint it called, not by the status alone.
 
-### D7. Login brute-force protection - **PENDING THE OWNER'S APPROVAL (do not implement)**
+### D7. Login brute-force protection - **APPROVED on 2026-12-07, with modifications**
 
-| # | Question | Options | Recommendation | Trade-off | Hard to change later | Security-sensitive? |
-|---|---|---|---|---|---|---|
-| **D7** | How are repeated failed logins slowed down? | (a) DRF built-in throttling, scoped to login, cache-backed, keyed by IP **and** by account; (b) `django-axes` (account + IP lockout, DB-backed); (c) `django-ratelimit` (decorator, cache); (d) edge/WAF rate limiting only | **(a)** two scopes on the login endpoint: a generous per-IP limit and a tighter per-account limit, with **exponential backoff instead of a hard lockout**, reusing the existing `429 throttled` code | No new dependency and no new storage in development, but a **shared cache (Redis) is required once more than one Django process runs**; thresholds need tuning; per-account limits can be abused to lock a known user out, so backoff rather than lockout | Medium: thresholds and the 429 contract are user-visible, but the storage backend can change later without touching clients | **Yes** |
+Option (a), implemented as a **custom failed-attempt throttle** on the login endpoint, because DRF's
+built-in throttles count *every* request, not failed authentications:
 
-Analysis the owner should weigh:
+| Requirement | Implementation |
+|---|---|
+| Two limits | **Account: 5 failed attempts / 15 minutes. IP: 50 failed attempts / 15 minutes.** |
+| Only failures count | Counters are incremented **after** `authenticate()` returns `None`. A successful login resets the account counter; the IP counter is not reset, otherwise one valid login would clear an attacker's spray history |
+| Temporary, never locked | No "locked account" state. The response is `429 throttled` with `Retry-After`; the window expires |
+| TTL | Every counter is written with the 15-minute timeout; nothing accumulates |
+| Keys | Account: SHA-256 of the normalized email (the raw address is never used as a cache key). IP: `REMOTE_ADDR` |
+| `X-Forwarded-For` | **Never read.** A trusted proxy would have to be configured explicitly first; that is not in this batch |
+| Shared storage | `CACHES["default"]` comes from `CACHE_URL` (django-environ), default `locmemcache://`. With `DEBUG=False` the start-up check **refuses a per-process `LocMemCache`**, because limits would silently not hold across workers |
+| Redis | **Not added.** The check makes production fail closed with a clear message; adding Redis (dependency + infrastructure) needs a separate approval, as required |
 
-- **Account-based** protects one account from being guessed, but a hard lockout is itself a
-  denial-of-service tool against a known pharmacist's address. Use increasing delay, not "locked".
-- **IP-based** blocks spraying across many accounts, but pharmacies commonly sit behind one NAT
-  address, so per-IP limits must be generous (a whole shop shares one address).
-- **Distributed deployment:** DRF throttles use Django's cache. `LocMemCache` is per-process, so
-  the limits would not hold across workers. A shared cache (Redis) or a DB-backed store is
-  required then; today's single-process development setup does not need it.
-- **Denial of service:** unbounded counters are a memory/storage risk; the cache must have a TTL.
-  Trusting `X-Forwarded-For` from an untrusted client lets an attacker bypass per-IP limits, so
-  the client IP comes from `REMOTE_ADDR` until a trusted proxy is configured.
+Known limitations, documented rather than hidden:
 
-### D8. Session lifetime and logout invalidation - **RECOMMENDATION, NOT APPROVED**
+- Django's cache API is **not atomic** across processes for read-modify-write. With `LocMemCache`
+  (development, one process) `add`/`incr` are atomic enough; with a shared cache, use a backend
+  whose `incr` is atomic (Redis). A small race can let one extra attempt through near a threshold;
+  with only 5 attempts allowed, that is not a lockout bypass.
+- Per-account limits can be abused to keep a known pharmacist out. The 15-minute expiry and the
+  absence of a permanent lockout bound the damage; a successful login after the window resets it.
+- IP limits must stay generous because a whole shop can share one NAT address (50/15 min).
+- Counters are only as good as the cache: if the cache is evicted, the protection resets.
 
-Nothing in this section is implemented yet; the current code keeps Django's defaults.
+### D8. Session lifetime and logout invalidation - **APPROVED on 2026-12-07, with modifications**
 
-| Item | Recommendation | Reasoning |
-|---|---|---|
-| **Idle timeout** | **30 minutes** | A pharmacy counter can be left unattended mid-transaction; 30 minutes is the common clinical default. Needs `SESSION_COOKIE_AGE=1800` **and** `SESSION_SAVE_EVERY_REQUEST=True`, because Django's age otherwise resets only when the session is modified |
-| **Absolute maximum** | **8 hours** (one shift) | An idle timeout alone can be kept alive forever by a script; a stored `login_at` timestamp checked on each request bounds it. 8 hours matches a shift and avoids a mid-shift logout |
-| **Expiration behaviour** | API returns `403 not_authenticated`; the UI shows the login page with "your session expired" | No silent background refresh: a refresh would defeat the timeout. An explicit message avoids the user believing their work was saved |
-| **Logout invalidation** | **Server-side**: `django.contrib.auth.logout()` flushes the session row, so the cookie is dead immediately | Deleting the cookie client-side alone would leave a valid server session that an attacker holding the cookie could replay |
-| **Session cookie** | Session cookie (no `Max-Age`), so closing the browser ends it, with the 8-hour cap as backstop; `HttpOnly`, `SameSite=Lax`, `Secure` in production (D4) | Trade-off: users must log in again after closing the browser. Safer on a shared shop terminal |
-| **Rotation after authentication** | **Yes** - Django's `login()` cycles the session key and rotates the CSRF token | Prevents session fixation; already built in, no custom code |
-| **Storage** | Django's default DB-backed sessions | Enables real server-side invalidation and works with several workers. Cost: one row and a read per authenticated request |
+| Item | Approved policy |
+|---|---|
+| Idle timeout | **30 minutes** (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`) |
+| Absolute maximum | **8 hours**, stored as `login_at` in the session and checked on every API request by `AbsoluteSessionLifetimeMiddleware`. It does **not** depend on the sliding idle setting, as required |
+| Expiration response | `401` with code `session_expired` for an expired absolute lifetime; anonymous requests keep the batch A documented `403 not_authenticated` (see section 3) |
+| Frontend | Redirects to the login page with the "session expired" message on either response |
+| Logout | `django.contrib.auth.logout()`, which flushes the session server-side |
+| Rotation | Django's `login()` cycles the session key |
+| Cookie | Browser-session cookie, `HttpOnly`, `SameSite=Lax`, `Secure=True` when `DEBUG` is false |
+| Storage | Database-backed sessions (Django default) |
+| Refresh tokens | None |
 
-Security/usability trade-offs to accept explicitly: a 30-minute idle timeout will occasionally
-interrupt a pharmacist between customers (60 minutes is a defensible alternative); a session
-cookie forces a new login after the browser closes; server-side sessions add a database read on
-every authenticated request. The alternative - long-lived, refreshable tokens - is more convenient
-and materially weaker, so it is not recommended.
+`login_at` is written by a `user_logged_in` receiver, so `login()`, `force_login()` and the Django
+admin all stamp it. A session that carries no `login_at` is **treated as expired** (fail-closed);
+sessions created before this deploy are therefore logged out once. The middleware acts on `/api/`
+paths only; the Django admin keeps its own session handling. The absolute clock is wall-clock time:
+a system clock jump backwards extends a session, a jump forward expires it.
 
 ## 3. HTTP contract
 
 | Endpoint | Auth | CSRF | Query params | Success | Errors |
 |---|---|---|---|---|---|
 | `GET /api/v1/auth/csrf/` | none | not required | none | **204 No Content**, `csrftoken` cookie set, no body | 405 for other methods, 400 unsupported parameter |
-| `POST /api/v1/auth/login/` | none | **required** | none | 200 `{"id", "email"}`, session cookie set | 400 validation, 401 `authentication_failed` (identical for unknown email), 403 `csrf_failed`, 400 unsupported parameter |
-| `POST /api/v1/auth/logout/` | required | **required** | none | 204, session flushed server-side | 403 `not_authenticated`, 403 `csrf_failed`, 400 unsupported parameter |
-| `GET /api/v1/auth/me/` | required | not required | none | 200 `{"id", "email"}` | 403 `not_authenticated`, 400 unsupported parameter |
+| `POST /api/v1/auth/login/` | none | **required** | none | 200 `{"id", "email"}`, session cookie set | 400 validation, 401 `authentication_failed` (identical for unknown email), 403 `csrf_failed`, 429 `throttled` + `Retry-After`, 400 unsupported parameter |
+| `POST /api/v1/auth/logout/` | required | **required** | none | 204, session flushed server-side | 403 `not_authenticated`, 403 `csrf_failed`, 401 `session_expired`, 400 unsupported parameter |
+| `GET /api/v1/auth/me/` | required | not required | none | 200 `{"id", "email"}` | 403 `not_authenticated`, 401 `session_expired`, 400 unsupported parameter |
 
 `me` returns only the requester's own `id` and `email`: no password hash, no groups, no chain.
+
+`401 session_expired` is returned only when an authenticated session exceeds the absolute 8-hour
+lifetime; a request with no valid session keeps the documented `403 not_authenticated`. The frontend
+treats both as "go to the login page", but only the first says "your session expired".
 
 Request flow: `GET csrf` -> `POST login` (proxy adds `X-CSRFToken`) -> cookies set -> `GET me` ->
 `POST logout` (proxy adds `X-CSRFToken`) -> session flushed.
@@ -229,28 +241,34 @@ Request flow: `GET csrf` -> `POST login` (proxy adds `X-CSRFToken`) -> cookies s
 | `apps/inventory/api/params.py`, `apps/inventory/api/errors.py` | re-export the moved names; `SEARCH_MAX_LENGTH` stays in `params.py` |
 | `apps/accounts/api/__init__.py` | new package |
 | `apps/accounts/api/serializers.py` | `LoginSerializer` (email + password), `MeSerializer` (id + email) |
+| `apps/accounts/api/throttling.py` | the D7 failed-attempt counters (`FailedLoginThrottle`): account and IP limits, TTLs, `Retry-After` |
 | `apps/accounts/api/views.py` | `CsrfView`, `LoginView`, `LogoutView`, `MeView`; login and logout wrapped in `csrf_protect` |
 | `apps/accounts/api/urls.py` | the four routes |
-| `config/urls.py` | `api/v1/auth/` included unconditionally (auth is not inventory-gated) |
+| `apps/accounts/middleware.py` | `AbsoluteSessionLifetimeMiddleware` (D8) and the `user_logged_in` receiver that stamps `login_at` |
+| `apps/accounts/checks.py` | the D7 cache check and the D3 `DEV_USER_CHAIN_ID` check, both fail-closed |
+| `config/api_errors.py` | a JSON `csrf_failure` view, so a CSRF failure is `403 csrf_failed` in the API (the default view is HTML) |
+| `config/schema.py` | the OpenAPI view, mounted only when `DEBUG` is true (type generation) |
+| `config/urls.py` | `api/v1/auth/` included unconditionally (auth is not inventory-gated); the schema route only in `DEBUG` |
 | `apps/accounts/management/commands/create_dev_user.py` | refuses when `DEBUG` is false; reads `DEV_USER_EMAIL` / `DEV_USER_PASSWORD`; creates or updates; never prints the password |
-| `apps/accounts/apps.py` | fail-closed validation of `DEV_USER_CHAIN_ID` at start-up |
-| `config/settings.py` | the D4 cookie settings; `DEV_USER_CHAIN_ID` |
-| `backend/.env.example` | `DEV_USER_EMAIL`, `DEV_USER_PASSWORD=` (empty), `DEV_USER_CHAIN_ID` |
+| `apps/accounts/apps.py` | registers the checks |
+| `config/settings.py` | the D4 cookie settings, the D8 session settings, `SESSION_ABSOLUTE_LIFETIME_SECONDS`, `CACHES`, `CSRF_TRUSTED_ORIGINS`, `DEV_USER_CHAIN_ID` |
+| `backend/.env.example` | `DEV_USER_EMAIL`, `DEV_USER_PASSWORD=` (empty), `DEV_USER_CHAIN_ID`, `CACHE_URL`, `DJANGO_CSRF_TRUSTED_ORIGINS` |
 
 ## 5. Frontend files
 
 | File | Change |
 |---|---|
-| `frontend/package.json`, `package-lock.json` | pinned versions; scripts: `dev`, `build`, `test`, `gen:types`, `check:types` |
-| `frontend/next.config.ts` | the same-origin proxy rewrite (D4) |
-| `frontend/src/middleware.ts` | reads the `HttpOnly` `csrftoken` cookie server-side and sets `X-CSRFToken` on proxied requests (D4.1) |
+| `frontend/package.json`, `package-lock.json` | pinned versions; scripts: `dev`, `build`, `test`, `gen:types`, `check:types`, `check:api-types` |
+| `frontend/src/app/api/[...path]/route.ts` | the same-origin proxy (D4): forwards the request to Django, reads the `HttpOnly` `csrftoken` cookie **on the server** and sets `X-CSRFToken` (D4.1), passes `Set-Cookie` back |
 | `frontend/src/lib/strings.ts` | every user-visible string, in one module (Q10) |
 | `frontend/src/lib/api.ts` | one fetch wrapper: `credentials: "include"`, parses `{detail, code}`, never logs the password |
 | `frontend/src/lib/auth.ts` | `getCsrf`, `login`, `logout`, `me` |
 | `frontend/src/app/login/page.tsx` | the form: idle, pending, wrong password, validation error, network error |
-| `frontend/src/app/page.tsx` | placeholder protected page: the signed-in email and a logout button |
+| `frontend/src/app/page.tsx` | placeholder protected page: the signed-in email and a logout button, redirects to login on 401/403 |
+| `frontend/openapi.json` | the backend schema at the moment the types were generated; a backend test fails when it drifts |
 | `frontend/src/api/schema.d.ts` | generated types, committed; drift checked in CI |
-| `frontend/scripts/check-api-types.mjs` | regenerates into a temporary file and fails when it differs from the committed one |
+| `frontend/scripts/check-api-types.mjs` | regenerates from `openapi.json` into a temporary file and fails when it differs from the committed one |
+| `frontend/vitest.config.ts`, `frontend/tsconfig.json`, `frontend/next-env.d.ts` | tooling for the test runner, TypeScript and Next |
 
 ## 6. Tests required in batch B
 
@@ -273,12 +291,24 @@ Backend (these need a live database, unlike batch A):
 6. `DEV_USER_CHAIN_ID`: a mismatch with the inventory chain stops start-up; a match passes.
 7. Cookie settings: with `DEBUG=False`, both cookies are `Secure`; with `DEBUG=True` they are not.
 8. The moved allow-list: every existing inventory query-parameter test still passes unchanged.
+9. D7: five failed logins for one account give `429` with `Retry-After`; a sixth is still rejected
+   until the window expires; a successful login resets the account counter; a different account
+   is unaffected; the IP limit triggers across accounts; counters expire after the window; a
+   `X-Forwarded-For` header does not change the key; the production cache check rejects
+   `LocMemCache` and accepts a shared backend.
+10. D8: a session older than 8 hours gets `401 session_expired` even though the idle timeout is
+    fresh; in-flight idle timeout still works; a session without `login_at` is expired; logout
+    leaves no replayable session; `login_at` is stamped at login and the key rotates.
 
 Frontend:
 
-9. The strings module is the only place with user-visible text (a test over `src/`).
-10. The login form renders its four states from a mocked API client.
-11. The middleware sets `X-CSRFToken` from the cookie and does not set it when the cookie is absent.
+11. The strings module is the only place with user-visible text (a test over `src/`).
+12. The login form renders its five states from a mocked API client.
+13. The proxy route sets `X-CSRFToken` from the cookie, does not set it when the cookie is absent,
+    forwards the session cookie, and passes `Set-Cookie` back unchanged.
+14. The protected page redirects to login on `401`/`403`.
+15. The generated types are current: a backend test compares `frontend/openapi.json` with the live
+    schema, and `npm run check:api-types` compares `schema.d.ts` with the file.
 
 **Local consequence, stated honestly:** the backend tests are `django_db`, so they need a running
 PostgreSQL. It is running (G6 approved, 2026-12-07), so the full suite is green locally; without it
@@ -288,16 +318,22 @@ they error exactly like `tests/test_health.py` does.
 
 1. ~~Owner sign-off on D1-D6~~ - **given 2026-12-07**.
 2. ~~G6: start PostgreSQL and run `migrate`~~ - **given and executed 2026-12-07**.
-3. **D7:** explicit approval before any brute-force protection is implemented.
-4. **D8:** explicit approval before any session-lifetime setting is changed; the G4 gate for the
-   `frontend/` npm dependencies (the exact list is presented before installing).
-5. The usual per-PR gates: implement, independent read-only review, commit, push and PR, CI, merge.
+3. ~~D7~~ - **approved with modifications on 2026-12-07** (failed attempts only, 5/15 min per
+   account, 50/15 min per IP, `429` + `Retry-After`, TTLs, `REMOTE_ADDR`, shared cache in
+   production, no Redis without a separate approval).
+4. ~~D8~~ - **approved with modifications on 2026-12-07** (independent 8-hour absolute lifetime,
+   `login_at` in the session, `401 session_expired`, UI redirect).
+5. ~~G4: the exact `frontend/` npm dependencies~~ - **approved and verified 2026-12-07**; the list
+   is installed exactly as approved, and anything unavailable stops the batch instead of being
+   substituted.
+6. The usual per-PR gates: implement, independent read-only review, commit, push and PR, CI, merge.
 
 ## 8. Out of scope
 
 Registration, password reset, roles and permissions beyond `IsAuthenticated`, tenancy and RLS (P4),
-the branch and product views (batch C), Playwright and the Compose `web` service (batch D), any
-change to the batch A data contract, and D7/D8 until approved.
+the branch and product views (batch C), Playwright and the Compose `web` service (batch D), and any
+change to the batch A data contract. Redis and any other new infrastructure remain out of scope
+until separately approved (D7 ships with the fail-closed cache check, not with Redis).
 
 ## 9. Estimate
 
