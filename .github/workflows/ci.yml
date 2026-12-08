@@ -22,6 +22,10 @@ jobs:
     env:
       DJANGO_SECRET_KEY: ci-only-key
       DATABASE_URL: postgres://pharmacy:pharmacy_dev@localhost:5432/pharmacy
+      # The D7 start-up check refuses a per-process cache when DEBUG is false. CI is not a
+      # production deployment, and the cache check itself is unit-tested; pytest-django forces
+      # DEBUG=False again for the test run.
+      DJANGO_DEBUG: "true"
     defaults:
       run:
         working-directory: backend
@@ -43,3 +47,23 @@ jobs:
           RUN_DB_CONSTRAINT_TESTS: "1"
       - name: Verify PostgreSQL constraint tests were executed, not skipped
         run: python3 ../.github/scripts/check_db_tests_executed.py ${{ runner.temp }}/pytest-report.xml
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      # Actions are pinned to commit SHAs (the comment names the tag the SHA belongs to).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:types
+      - name: Generated API types match openapi.json
+        run: npm run check:api-types
+      - run: npm run build

@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 node_modules/
 .next/
+*.tsbuildinfo
 db.sqlite3
 
 # Editor settings are per-machine and deliberately never committed
