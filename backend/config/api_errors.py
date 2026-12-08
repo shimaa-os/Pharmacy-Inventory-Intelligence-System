@@ -29,6 +29,7 @@ MESSAGES = {
     "parse_error": "Malformed request.",
     "throttled": "Too many requests.",
     "validation_error": "Invalid request.",
+    "session_expired": "Your session has expired. Please sign in again.",
     "error": "An error occurred.",
     "server_error": "A server error occurred.",
 }
@@ -88,6 +89,17 @@ def exception_handler(exc, context):
 
 def _is_api_path(request) -> bool:
     return request.path.startswith(API_PREFIX)
+
+
+def csrf_failure(request, reason=""):
+    """``CSRF_FAILURE_VIEW``: the common JSON error under ``/api/``, Django's page elsewhere.
+
+    Needed by the explicitly CSRF-protected auth views: their failure must be
+    ``403 {"detail": ..., "code": "csrf_failed"}``, not an HTML page.
+    """
+    if _is_api_path(request):
+        return JsonResponse(error_body("csrf_failed"), status=403)
+    return defaults.csrf_failure(request, reason)
 
 
 def not_found(request, exception=None):

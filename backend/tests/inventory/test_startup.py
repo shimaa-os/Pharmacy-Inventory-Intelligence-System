@@ -22,6 +22,9 @@ def run(args, env_extra=None, *, debug=False, code=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith(PREFIXES)}
     env.setdefault("DJANGO_SECRET_KEY", "test-key")
     env.setdefault("DATABASE_URL", "postgres://u:p@127.0.0.1:1/none")  # never connected to
+    # The D7 check refuses a per-process cache when DEBUG is false. These tests never touch the
+    # cache; a database-backed cache config satisfies the check without connecting.
+    env.setdefault("CACHE_URL", "dbcache://test-cache")
     env["DJANGO_DEBUG"] = "true" if debug else "false"
     env.update(env_extra or {})
     command = [sys.executable, *(["-c", code] if code else ["manage.py", *args])]
@@ -31,7 +34,12 @@ def run(args, env_extra=None, *, debug=False, code=None):
 
 
 def enabled(data_dir, **extra):
-    return {"INVENTORY_DATA_DIR": str(data_dir), "INVENTORY_CHAIN_ID": "chain-01", **extra}
+    return {
+        "INVENTORY_DATA_DIR": str(data_dir),
+        "INVENTORY_CHAIN_ID": "chain-01",
+        "DEV_USER_CHAIN_ID": "chain-01",  # D3: must match when the inventory API is on
+        **extra,
+    }
 
 
 def refused(result, message):

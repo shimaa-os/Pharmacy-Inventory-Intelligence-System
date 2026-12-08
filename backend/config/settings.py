@@ -98,6 +98,43 @@ USE_TZ = True
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# --- Batch B authentication (ADR-0013 D2-D8) -----------------------------------------------------
+# Cookies: HttpOnly and SameSite=Lax everywhere; Secure only when DEBUG is false (plain-HTTP
+# development must still work). A test in a fresh interpreter asserts the production values.
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SECURE = not DEBUG
+
+# The same-origin proxy forwards the browser's Origin. Django's CSRF check compares it with Host:
+# without these trusted origins, a login through the proxy would fail even with a valid token.
+CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=["http://localhost:3000"])
+# A CSRF failure on an auth view must be JSON, not Django's HTML page (config.api_errors).
+CSRF_FAILURE_VIEW = "config.api_errors.csrf_failure"
+
+# D8: 30 minutes idle, plus an independent 8-hour absolute lifetime enforced by the session
+# authenticator (SESSION_SAVE_EVERY_REQUEST keeps the idle clock moving on every request; the
+# absolute clock is stamped once at login and never slides).
+SESSION_COOKIE_AGE = 30 * 60
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_ABSOLUTE_LIFETIME_SECONDS = 8 * 60 * 60
+
+# D7: only failed login attempts count (apps.accounts.api.throttling).
+LOGIN_THROTTLE_ACCOUNT_LIMIT = 5
+LOGIN_THROTTLE_IP_LIMIT = 50
+LOGIN_THROTTLE_WINDOW_SECONDS = 15 * 60
+# Throttling lives in Django's cache. A per-process LocMemCache cannot enforce a limit across
+# workers, so production refuses it (apps.accounts.checks); development keeps the default.
+CACHES = {"default": env.cache("CACHE_URL", default="locmemcache://")}
+
+# D2/D3: the development user. The password has no default and is read from the environment by the
+# management command only; nothing here ever holds it.
+DEV_USER_EMAIL = env.str("DEV_USER_EMAIL", default="dev@example.com")
+DEV_USER_CHAIN_ID = env.str("DEV_USER_CHAIN_ID", default=None)
+
 # Browsable API only in development: JSON-only everywhere else. DEBUG defaults to False and
 # unparseable values (e.g. "garbage") also give False, so the safe state is the default.
 _API_RENDERERS = ["rest_framework.renderers.JSONRenderer"]
@@ -105,9 +142,11 @@ if DEBUG:
     _API_RENDERERS.append("rest_framework.renderers.BrowsableAPIRenderer")
 
 REST_FRAMEWORK = {
-    # INTERIM (audit F3): session cookies only. This is NOT the D3 decision (D3 stays PROVISIONAL);
-    # Basic auth is intentionally not enabled. Revisit when D3 is decided.
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    # Session cookies only, with the D8 absolute lifetime enforced during authentication. This is
+    # NOT the D3 decision (D3 stays PROVISIONAL); Basic auth is intentionally not enabled.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.accounts.authentication.AbsoluteSessionAuthentication"
+    ],
     # Deny by default; endpoints opt in explicitly (e.g. the health check).
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": _API_RENDERERS,

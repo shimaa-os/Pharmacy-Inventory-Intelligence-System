@@ -220,12 +220,13 @@ This list is the decision record; the plan is the reasoning.
   which is documented as a bounded race, not a bypass of an account limit.
 - **D8. Session lifetime (approved with modifications).** A 30-minute idle timeout
   (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`), an **independent 8-hour
-  absolute lifetime** stored as `login_at` in the session and enforced by middleware on every
-  `/api/` request, database-backed sessions, server-side flush on logout, session-key rotation at
-  login, a browser-session cookie with `HttpOnly`, `SameSite=Lax` and `Secure` when `DEBUG` is
-  false, and no refresh tokens. Expired absolute lifetime returns **401 `session_expired`**; a
-  session without `login_at` is treated as expired. Anonymous requests keep the documented
-  `403 not_authenticated`. The frontend redirects to login with the session-expired message.
+  absolute lifetime** stored as `login_at` in the session and enforced by the session authenticator
+  on every authenticated request, database-backed sessions, server-side flush on logout,
+  session-key rotation at login, a browser-session cookie with `HttpOnly`, `SameSite=Lax` and
+  `Secure` when `DEBUG` is false, and no refresh tokens. Expired absolute lifetime returns
+  **401 `session_expired`**; a session without `login_at` is treated as expired. Anonymous
+  requests keep the documented `403 not_authenticated`. The frontend redirects to login on either
+  response, and only `401` shows the session-expired message.
 
 ### Measured evidence (results of one measurement, not decisions and not business rules)
 Measured on 2026-11-21 for the fixture profile with seed 20260401 (period 2026-04-01 to 2026-04-30). The

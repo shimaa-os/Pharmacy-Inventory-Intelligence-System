@@ -1,30 +1,23 @@
-"""The three query-parameter errors (ADR-0013 H8 to H10). Messages never show internal details."""
+"""Re-exports of the query-parameter error constructors (ADR-0013 H8-H10, D1).
 
-from config.api_errors import ApiError
+The constructors live in ``config.api_params`` so the authentication endpoints can use them without
+importing from another app. Existing imports from this module keep working.
+"""
 
-UNSUPPORTED = "unsupported_query_parameter"
-MISSING = "missing_query_parameter"
-INVALID = "invalid_query_parameter"
+from config.api_params import (
+    INVALID,
+    MISSING,
+    UNSUPPORTED,
+    invalid_parameter,
+    missing_parameter,
+    unsupported_parameters,
+)
 
-
-def _shown(name: str) -> str:
-    """A client-supplied name, made safe to echo: printable characters only, and short."""
-    printable = "".join(ch for ch in name if ch.isprintable())
-    return repr(printable[:40] + ("..." if len(printable) > 40 else ""))
-
-
-def unsupported_parameters(names: list[str]) -> ApiError:
-    shown = ", ".join(_shown(n) for n in names[:5])
-    if len(names) == 1:
-        message = f"Query parameter {shown} is not supported."
-    else:
-        message = f"Query parameters {shown} are not supported."
-    return ApiError(message, UNSUPPORTED)
-
-
-def missing_parameter(name: str) -> ApiError:
-    return ApiError(f"Query parameter {_shown(name)} is required.", MISSING)
-
-
-def invalid_parameter(name: str) -> ApiError:
-    return ApiError(f"Query parameter {_shown(name)} has an invalid value.", INVALID)
+__all__ = [
+    "INVALID",
+    "MISSING",
+    "UNSUPPORTED",
+    "invalid_parameter",
+    "missing_parameter",
+    "unsupported_parameters",
+]

@@ -105,8 +105,8 @@ The approved settings create a real constraint, so it is stated plainly:
      the token but cannot read it.
   2. The browser sends every API request to the Next.js origin; the `HttpOnly` cookie is attached
      automatically because it is same-origin.
-  3. Next.js middleware (`frontend/src/middleware.ts`) reads the `csrftoken` cookie **on the
-     server** and sets `X-CSRFToken` on the request it forwards to Django.
+  3. The Next.js same-origin proxy (`frontend/src/app/api/[...path]/route.ts`) reads the `csrftoken`
+     cookie **on the server** and sets `X-CSRFToken` on the request it forwards to Django.
   4. Django performs its normal check: header token vs cookie token, plus the `Origin`/`Host`
      check on unsafe methods.
 
@@ -200,9 +200,9 @@ Known limitations, documented rather than hidden:
 | Item | Approved policy |
 |---|---|
 | Idle timeout | **30 minutes** (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`) |
-| Absolute maximum | **8 hours**, stored as `login_at` in the session and checked on every API request by `AbsoluteSessionLifetimeMiddleware`. It does **not** depend on the sliding idle setting, as required |
+| Absolute maximum | **8 hours**, stored as `login_at` in the session and checked on every authenticated request by `AbsoluteSessionAuthentication`. It does **not** depend on the sliding idle setting, as required |
 | Expiration response | `401` with code `session_expired` for an expired absolute lifetime; anonymous requests keep the batch A documented `403 not_authenticated` (see section 3) |
-| Frontend | Redirects to the login page with the "session expired" message on either response |
+| Frontend | Redirects to the login page on either response; only `401` shows the "session expired" message |
 | Logout | `django.contrib.auth.logout()`, which flushes the session server-side |
 | Rotation | Django's `login()` cycles the session key |
 | Cookie | Browser-session cookie, `HttpOnly`, `SameSite=Lax`, `Secure=True` when `DEBUG` is false |
@@ -211,8 +211,9 @@ Known limitations, documented rather than hidden:
 
 `login_at` is written by a `user_logged_in` receiver, so `login()`, `force_login()` and the Django
 admin all stamp it. A session that carries no `login_at` is **treated as expired** (fail-closed);
-sessions created before this deploy are therefore logged out once. The middleware acts on `/api/`
-paths only; the Django admin keeps its own session handling. The absolute clock is wall-clock time:
+sessions created before this deploy are therefore logged out once. The check lives in the DRF
+authentication class, not in middleware, so public endpoints such as the health check never load a
+session; the Django admin keeps its own session handling. The absolute clock is wall-clock time:
 a system clock jump backwards extends a session, a jump forward expires it.
 
 ## 3. HTTP contract
@@ -244,13 +245,15 @@ Request flow: `GET csrf` -> `POST login` (proxy adds `X-CSRFToken`) -> cookies s
 | `apps/accounts/api/throttling.py` | the D7 failed-attempt counters (`FailedLoginThrottle`): account and IP limits, TTLs, `Retry-After` |
 | `apps/accounts/api/views.py` | `CsrfView`, `LoginView`, `LogoutView`, `MeView`; login and logout wrapped in `csrf_protect` |
 | `apps/accounts/api/urls.py` | the four routes |
-| `apps/accounts/middleware.py` | `AbsoluteSessionLifetimeMiddleware` (D8) and the `user_logged_in` receiver that stamps `login_at` |
+| `apps/accounts/authentication.py` | `AbsoluteSessionAuthentication` (D8): the session authenticator that enforces the absolute lifetime; `SESSION_LOGIN_AT` and its parser |
+| `apps/accounts/signals.py` | the `user_logged_in` receiver that stamps `login_at` |
+| `apps/accounts/schema.py` | the drf-spectacular authentication extension, so the custom authenticator is documented instead of warning |
 | `apps/accounts/checks.py` | the D7 cache check and the D3 `DEV_USER_CHAIN_ID` check, both fail-closed |
 | `config/api_errors.py` | a JSON `csrf_failure` view, so a CSRF failure is `403 csrf_failed` in the API (the default view is HTML) |
 | `config/schema.py` | the OpenAPI view, mounted only when `DEBUG` is true (type generation) |
 | `config/urls.py` | `api/v1/auth/` included unconditionally (auth is not inventory-gated); the schema route only in `DEBUG` |
 | `apps/accounts/management/commands/create_dev_user.py` | refuses when `DEBUG` is false; reads `DEV_USER_EMAIL` / `DEV_USER_PASSWORD`; creates or updates; never prints the password |
-| `apps/accounts/apps.py` | registers the checks |
+| `apps/accounts/apps.py` | registers the checks, the signals and the OpenAPI authentication scheme in `ready()` |
 | `config/settings.py` | the D4 cookie settings, the D8 session settings, `SESSION_ABSOLUTE_LIFETIME_SECONDS`, `CACHES`, `CSRF_TRUSTED_ORIGINS`, `DEV_USER_CHAIN_ID` |
 | `backend/.env.example` | `DEV_USER_EMAIL`, `DEV_USER_PASSWORD=` (empty), `DEV_USER_CHAIN_ID`, `CACHE_URL`, `DJANGO_CSRF_TRUSTED_ORIGINS` |
 
@@ -267,8 +270,8 @@ Request flow: `GET csrf` -> `POST login` (proxy adds `X-CSRFToken`) -> cookies s
 | `frontend/src/app/page.tsx` | placeholder protected page: the signed-in email and a logout button, redirects to login on 401/403 |
 | `frontend/openapi.json` | the backend schema at the moment the types were generated; a backend test fails when it drifts |
 | `frontend/src/api/schema.d.ts` | generated types, committed; drift checked in CI |
-| `frontend/scripts/check-api-types.mjs` | regenerates from `openapi.json` into a temporary file and fails when it differs from the committed one |
-| `frontend/vitest.config.ts`, `frontend/tsconfig.json`, `frontend/next-env.d.ts` | tooling for the test runner, TypeScript and Next |
+| `frontend/scripts/check-api-types.mjs` | regenerates in memory from `openapi.json` and fails when it differs from the committed `schema.d.ts` |
+| `frontend/vitest.config.mts`, `frontend/tsconfig.json`, `frontend/next-env.d.ts` | tooling for the test runner, TypeScript and Next |
 
 ## 6. Tests required in batch B
 
