@@ -34,8 +34,8 @@ def account_key(email: str) -> str:
     return f"{ACCOUNT_PREFIX}{digest}"
 
 
-def client_ip(request) -> str:
-    """The address Django sees. A trusted-proxy setup would be a separate, explicit decision."""
+def client_ip_key(request) -> str:
+    """The cache key of the address Django sees. A trusted proxy would be a separate decision."""
     return f"{IP_PREFIX}{request.META.get('REMOTE_ADDR', '')}"
 
 
@@ -44,7 +44,7 @@ class FailedLoginThrottle:
         """Raise ``429`` (DRF's ``Throttled``) when either limit is already reached."""
         waits = [
             self._wait(account_key(email), settings.LOGIN_THROTTLE_ACCOUNT_LIMIT),
-            self._wait(client_ip(request), settings.LOGIN_THROTTLE_IP_LIMIT),
+            self._wait(client_ip_key(request), settings.LOGIN_THROTTLE_IP_LIMIT),
         ]
         wait = max(waits)
         if wait > 0:
@@ -53,7 +53,7 @@ class FailedLoginThrottle:
     def record_failure(self, request, email: str) -> None:
         window = settings.LOGIN_THROTTLE_WINDOW_SECONDS
         self._bump(account_key(email), window)
-        self._bump(client_ip(request), window)
+        self._bump(client_ip_key(request), window)
 
     def reset_account(self, email: str) -> None:
         """A successful login clears the account's failures; the IP counter is deliberately kept."""

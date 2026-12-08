@@ -51,4 +51,7 @@ class AbsoluteSessionAuthentication(SessionAuthentication):
             from config.api_errors import MESSAGES, ApiError
 
             raise ApiError(MESSAGES["session_expired"], "session_expired", status_code=401)
+        # Slide the idle clock only here: an authenticated request proves activity. Public
+        # endpoints never touch the session, so their requests stay database-free.
+        request.session.set_expiry(settings.SESSION_COOKIE_AGE)
         return result

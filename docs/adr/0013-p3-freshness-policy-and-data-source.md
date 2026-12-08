@@ -215,11 +215,14 @@ This list is the decision record; the plan is the reasoning.
   the response is `429 throttled` with `Retry-After`, and there is no permanent lockout. The account
   key is a SHA-256 of the normalized email; the IP key is `REMOTE_ADDR`. `X-Forwarded-For` is never
   read until a trusted proxy is configured explicitly. Production (`DEBUG=False`) must use a shared
-  cache: the start-up check refuses `LocMemCache`. Redis is not added; a shared cache (and any new
+  cache: `manage.py check` refuses `LocMemCache`, and deployments run it before starting. Redis is
+  not added; a shared cache (and any new
   infrastructure) needs a separate approval. DRF's cache operations are not atomic across processes,
   which is documented as a bounded race, not a bypass of an account limit.
 - **D8. Session lifetime (approved with modifications).** A 30-minute idle timeout
-  (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`), an **independent 8-hour
+  (`SESSION_COOKIE_AGE=1800`; each authenticated request slides the server-side expiry inside the
+  session authenticator, so `SESSION_SAVE_EVERY_REQUEST` stays off and public endpoints remain
+  database-free), an **independent 8-hour
   absolute lifetime** stored as `login_at` in the session and enforced by the session authenticator
   on every authenticated request, database-backed sessions, server-side flush on logout,
   session-key rotation at login, a browser-session cookie with `HttpOnly`, `SameSite=Lax` and

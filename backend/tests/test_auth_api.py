@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts.api.throttling import client_ip
+from apps.accounts.api.throttling import client_ip_key
 from apps.accounts.authentication import SESSION_LOGIN_AT
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -141,6 +141,15 @@ def test_login_without_a_csrf_token_is_403_csrf_failed(user):
     assert response.json()["code"] == "csrf_failed"
 
 
+def test_csrf_failure_outside_the_api_returns_djangos_html_page():
+    """The custom CSRF_FAILURE_VIEW must not replace Django's page for non-API paths."""
+    response = APIClient(enforce_csrf_checks=True).post(
+        "/admin/login/", {"username": "admin", "password": "irrelevant-1"}
+    )
+    assert response.status_code == 403
+    assert response["Content-Type"].startswith("text/html")
+
+
 def test_login_rejects_query_parameters(user):
     client = APIClient(enforce_csrf_checks=True)
     token = csrf_token(client)
@@ -167,13 +176,29 @@ def test_login_rotates_the_session_key_and_stamps_login_at(user):
     assert SESSION_LOGIN_AT in client.session
 
 
-# --- Me -------------------------------------------------------------------------------------------
-def test_me_returns_only_the_requesters_own_id_and_email(user):
+def test_authenticated_requests_slide_the_idle_expiry(user):
     client = APIClient()
     client.force_login(user)
+    session = client.session
+    session.set_expiry(60)
+    session.save()
+    before = client.session.get_expiry_date()
+
+    assert client.get(reverse("auth-me")).status_code == 200
+
+    assert client.session.get_expiry_date() > before
+
+
+# --- Me -------------------------------------------------------------------------------------------
+def test_me_returns_only_the_requesters_own_id_and_email(db):
+    owner = User.objects.create_user("owner@example.com", PASSWORD)
+    other = User.objects.create_user("other@example.com", PASSWORD)
+    client = APIClient()
+    client.force_login(other)
     response = client.get(reverse("auth-me"))
     assert response.status_code == 200
-    assert response.json() == {"id": user.id, "email": user.email}
+    assert response.json() == {"id": other.id, "email": other.email}
+    assert response.json()["id"] != owner.id
 
 
 def test_me_is_403_not_authenticated_when_anonymous():
@@ -307,7 +332,7 @@ def test_ip_key_is_the_remote_address():
     class Request:
         META = {"REMOTE_ADDR": "127.0.0.1", "HTTP_X_FORWARDED_FOR": "203.0.113.7"}
 
-    assert client_ip(Request()) == "login_fail:ip:127.0.0.1"
+    assert client_ip_key(Request()) == "login_fail:ip:127.0.0.1"
 
 
 # --- D8: absolute session lifetime --------------------------------------------------------------
@@ -365,11 +390,13 @@ def test_the_idle_timeout_still_ends_a_session(user):
 # --- D4/D8: settings ----------------------------------------------------------------------------
 def _settings_snapshot(debug: str) -> dict:
     env = {
-        **os.environ,
-        "DJANGO_DEBUG": debug,
-        "DJANGO_SECRET_KEY": "test-only-secret",
-        "DATABASE_URL": "postgres://user:pass@127.0.0.1:1/unused",
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("INVENTORY_", "FRESHNESS_", "DJANGO_DEBUG"))
     }
+    env["DJANGO_DEBUG"] = debug
+    env["DJANGO_SECRET_KEY"] = "test-only-secret"
+    env["DATABASE_URL"] = "postgres://user:pass@127.0.0.1:1/unused"
     names = {
         "SESSION_COOKIE_SECURE": "session_secure",
         "CSRF_COOKIE_SECURE": "csrf_secure",
@@ -412,6 +439,6 @@ def test_session_policy_settings():
     assert snapshot["session_httponly"] is True
     assert snapshot["session_samesite"] == "Lax"
     assert snapshot["session_age"] == 1800
-    assert snapshot["save_every_request"] is True
+    assert snapshot["save_every_request"] is False
     assert snapshot["expire_at_browser_close"] is True
     assert snapshot["session_engine"] == "django.contrib.sessions.backends.db"

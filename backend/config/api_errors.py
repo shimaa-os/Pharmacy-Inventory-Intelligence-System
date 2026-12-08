@@ -9,6 +9,7 @@
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.http import Http404, JsonResponse
 from django.views import defaults
+from django.views.csrf import csrf_failure as django_csrf_failure
 from rest_framework import exceptions
 from rest_framework.views import exception_handler as drf_exception_handler
 
@@ -99,7 +100,7 @@ def csrf_failure(request, reason=""):
     """
     if _is_api_path(request):
         return JsonResponse(error_body("csrf_failed"), status=403)
-    return defaults.csrf_failure(request, reason)
+    return django_csrf_failure(request, reason)
 
 
 def not_found(request, exception=None):

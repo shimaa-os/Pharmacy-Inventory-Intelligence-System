@@ -1,9 +1,9 @@
+import type { components } from "@/api/schema";
+
 import { apiFetch } from "./api";
 
-export type SessionUser = {
-  id: number;
-  email: string;
-};
+/** The generated schema is the single source of truth for the `me` shape. */
+export type SessionUser = components["schemas"]["Me"];
 
 /** Sets the HttpOnly `csrftoken` cookie. Returns no data (204). */
 export async function getCsrf(): Promise<void> {

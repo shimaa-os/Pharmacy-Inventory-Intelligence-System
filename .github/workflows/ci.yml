@@ -22,10 +22,9 @@ jobs:
     env:
       DJANGO_SECRET_KEY: ci-only-key
       DATABASE_URL: postgres://pharmacy:pharmacy_dev@localhost:5432/pharmacy
-      # The D7 start-up check refuses a per-process cache when DEBUG is false. CI is not a
-      # production deployment, and the cache check itself is unit-tested; pytest-django forces
-      # DEBUG=False again for the test run.
-      DJANGO_DEBUG: "true"
+      # The D7 start-up check refuses a per-process cache when DEBUG is false. A database-backed
+      # cache satisfies the check without weakening it; only the backend class is inspected here.
+      CACHE_URL: dbcache://ci
     defaults:
       run:
         working-directory: backend

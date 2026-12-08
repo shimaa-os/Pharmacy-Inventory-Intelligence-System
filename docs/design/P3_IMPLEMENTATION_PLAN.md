@@ -427,8 +427,8 @@ dependency, tool and CI job needs the owner's explicit approval before it is add
 | API types | `openapi-typescript` for types only, plus a small `fetch` wrapper; the OpenAPI schema file is committed and CI fails if schema or types drift from the backend |
 | Styling | plain CSS Modules, no UI library |
 | UI strings | one strings module, English only (Q10) |
-| Tests | a Playwright smoke test on the pinned defective fixture (section 4.3) that verifies the fresh, stale and unknown states; no unit-test framework in P3 |
-| CI | a `frontend` job (lint, typecheck, build, drift check) and a job that runs the smoke test against the running backend and frontend |
+| Tests | Vitest unit tests (added with the owner's approval in batch B) and a Playwright smoke test on the pinned defective fixture (section 4.3) that verifies the fresh, stale and unknown states |
+| CI | a `frontend` job (typecheck, unit tests, build, drift check; no lint gate, because ESLint was deliberately not added in batch B) and a job that runs the smoke test against the running backend and frontend |
 | Docker | a `web` service in Compose (`ARCHITECTURE_PROPOSAL.md` section 10) and the `Africa/Cairo` check on the API image |
 | Disclaimer | one component in the shared layout footer, shown on every page |
 

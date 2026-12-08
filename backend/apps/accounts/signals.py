@@ -1,7 +1,7 @@
 """Signals of the accounts app.
 
 ``login_at`` is the absolute session clock of D8. It is stamped once, when the session is created,
-and never refreshed, so ``SESSION_SAVE_EVERY_REQUEST`` cannot extend it.
+and never refreshed: sliding the idle expiry cannot extend it.
 """
 
 from django.contrib.auth.signals import user_logged_in

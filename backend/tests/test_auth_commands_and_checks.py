@@ -4,11 +4,12 @@ from io import StringIO
 from types import SimpleNamespace
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import override_settings
 
-from apps.accounts.checks import check_dev_user_chain, check_login_throttle_cache
+from apps.accounts.checks import check_login_throttle_cache, validate_dev_user_chain
 from apps.accounts.models import User
 
 PASSWORD = "correct-horse-battery-9"
@@ -84,28 +85,27 @@ def test_create_dev_user_refuses_an_invalid_email(monkeypatch):
 def test_chain_check_is_skipped_when_the_inventory_api_is_off(settings):
     settings.INVENTORY = None
     settings.DEV_USER_CHAIN_ID = "chain-01"
-    assert check_dev_user_chain(None) == []
+    assert validate_dev_user_chain() is None
 
 
 def test_chain_check_requires_the_setting_when_inventory_is_on(settings):
     settings.INVENTORY = SimpleNamespace(chain_id="chain-01")
     settings.DEV_USER_CHAIN_ID = None
-    errors = check_dev_user_chain(None)
-    assert [error.id for error in errors] == ["accounts.E001"]
+    with pytest.raises(ImproperlyConfigured, match="DEV_USER_CHAIN_ID is required"):
+        validate_dev_user_chain()
 
 
 def test_chain_check_rejects_a_mismatch(settings):
     settings.INVENTORY = SimpleNamespace(chain_id="chain-01")
     settings.DEV_USER_CHAIN_ID = "chain-02"
-    errors = check_dev_user_chain(None)
-    assert [error.id for error in errors] == ["accounts.E002"]
-    assert "chain-02" not in errors[0].msg  # no configuration values echoed
+    with pytest.raises(ImproperlyConfigured, match="does not match"):
+        validate_dev_user_chain()
 
 
 def test_chain_check_accepts_a_match(settings):
     settings.INVENTORY = SimpleNamespace(chain_id="chain-01")
     settings.DEV_USER_CHAIN_ID = "chain-01"
-    assert check_dev_user_chain(None) == []
+    assert validate_dev_user_chain() is None
 
 
 # --- D7: the production cache check -------------------------------------------------------------

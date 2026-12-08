@@ -272,11 +272,9 @@ def test_health_ignores_basic_credentials(healthy_database, credential_checks):
     assert credential_checks == []
 
 
-@pytest.mark.django_db
 def test_health_ignores_an_unknown_session_cookie(healthy_database):
-    # D8's SESSION_SAVE_EVERY_REQUEST makes SessionMiddleware load a cookie-bearing session, so
-    # this test needs the database. The guarantee under test is unchanged: the public health view
-    # itself never resolves the session and still answers 200.
+    # SESSION_SAVE_EVERY_REQUEST is off and the health view never resolves the session, so this
+    # request neither loads nor saves a session: the test runs without database access.
     client = APIClient()
     client.cookies["sessionid"] = "a" * 32  # well-formed key (would be looked up in the DB)
     assert client.get(reverse("health")).status_code == 200

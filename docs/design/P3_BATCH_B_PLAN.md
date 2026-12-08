@@ -108,7 +108,9 @@ The approved settings create a real constraint, so it is stated plainly:
   3. The Next.js same-origin proxy (`frontend/src/app/api/[...path]/route.ts`) reads the `csrftoken`
      cookie **on the server** and sets `X-CSRFToken` on the request it forwards to Django.
   4. Django performs its normal check: header token vs cookie token, plus the `Origin`/`Host`
-     check on unsafe methods.
+     check on unsafe methods. The proxy drops client-supplied `Forwarded`, `X-Forwarded-*` and
+     `X-Real-IP` headers: D7 keys the IP limit on `REMOTE_ADDR`, and trusting a forged header would
+     bypass it.
 
 **Security implications, stated honestly:**
 
@@ -181,7 +183,7 @@ built-in throttles count *every* request, not failed authentications:
 | TTL | Every counter is written with the 15-minute timeout; nothing accumulates |
 | Keys | Account: SHA-256 of the normalized email (the raw address is never used as a cache key). IP: `REMOTE_ADDR` |
 | `X-Forwarded-For` | **Never read.** A trusted proxy would have to be configured explicitly first; that is not in this batch |
-| Shared storage | `CACHES["default"]` comes from `CACHE_URL` (django-environ), default `locmemcache://`. With `DEBUG=False` the start-up check **refuses a per-process `LocMemCache`**, because limits would silently not hold across workers |
+| Shared storage | `CACHES["default"]` comes from `CACHE_URL` (django-environ), default `locmemcache://`. With `DEBUG=False` the `manage.py check` system check **refuses a per-process `LocMemCache`**, because limits would silently not hold across workers; deployments run it before starting |
 | Redis | **Not added.** The check makes production fail closed with a clear message; adding Redis (dependency + infrastructure) needs a separate approval, as required |
 
 Known limitations, documented rather than hidden:
@@ -199,7 +201,7 @@ Known limitations, documented rather than hidden:
 
 | Item | Approved policy |
 |---|---|
-| Idle timeout | **30 minutes** (`SESSION_COOKIE_AGE=1800` plus `SESSION_SAVE_EVERY_REQUEST=True`) |
+| Idle timeout | **30 minutes** (`SESSION_COOKIE_AGE=1800`; every authenticated request slides the server-side expiry in `AbsoluteSessionAuthentication`, so `SESSION_SAVE_EVERY_REQUEST` stays off) |
 | Absolute maximum | **8 hours**, stored as `login_at` in the session and checked on every authenticated request by `AbsoluteSessionAuthentication`. It does **not** depend on the sliding idle setting, as required |
 | Expiration response | `401` with code `session_expired` for an expired absolute lifetime; anonymous requests keep the batch A documented `403 not_authenticated` (see section 3) |
 | Frontend | Redirects to the login page on either response; only `401` shows the "session expired" message |
@@ -212,8 +214,9 @@ Known limitations, documented rather than hidden:
 `login_at` is written by a `user_logged_in` receiver, so `login()`, `force_login()` and the Django
 admin all stamp it. A session that carries no `login_at` is **treated as expired** (fail-closed);
 sessions created before this deploy are therefore logged out once. The check lives in the DRF
-authentication class, not in middleware, so public endpoints such as the health check never load a
-session; the Django admin keeps its own session handling. The absolute clock is wall-clock time:
+authentication class, not in middleware, so public endpoints such as the health check never load or
+save a session; the Django admin keeps its own session handling. Sliding the idle expiry only there
+keeps a request with a stale session cookie database-free as well. The absolute clock is wall-clock time:
 a system clock jump backwards extends a session, a jump forward expires it.
 
 ## 3. HTTP contract
@@ -248,12 +251,12 @@ Request flow: `GET csrf` -> `POST login` (proxy adds `X-CSRFToken`) -> cookies s
 | `apps/accounts/authentication.py` | `AbsoluteSessionAuthentication` (D8): the session authenticator that enforces the absolute lifetime; `SESSION_LOGIN_AT` and its parser |
 | `apps/accounts/signals.py` | the `user_logged_in` receiver that stamps `login_at` |
 | `apps/accounts/schema.py` | the drf-spectacular authentication extension, so the custom authenticator is documented instead of warning |
-| `apps/accounts/checks.py` | the D7 cache check and the D3 `DEV_USER_CHAIN_ID` check, both fail-closed |
+| `apps/accounts/checks.py` | the D7 cache system check and the D3 `DEV_USER_CHAIN_ID` validation (called from `ready()`, so a WSGI/ASGI boot fails too) |
 | `config/api_errors.py` | a JSON `csrf_failure` view, so a CSRF failure is `403 csrf_failed` in the API (the default view is HTML) |
 | `config/schema.py` | the OpenAPI view, mounted only when `DEBUG` is true (type generation) |
 | `config/urls.py` | `api/v1/auth/` included unconditionally (auth is not inventory-gated); the schema route only in `DEBUG` |
 | `apps/accounts/management/commands/create_dev_user.py` | refuses when `DEBUG` is false; reads `DEV_USER_EMAIL` / `DEV_USER_PASSWORD`; creates or updates; never prints the password |
-| `apps/accounts/apps.py` | registers the checks, the signals and the OpenAPI authentication scheme in `ready()` |
+| `apps/accounts/apps.py` | validates D3, then registers the signals and the OpenAPI authentication scheme in `ready()` |
 | `config/settings.py` | the D4 cookie settings, the D8 session settings, `SESSION_ABSOLUTE_LIFETIME_SECONDS`, `CACHES`, `CSRF_TRUSTED_ORIGINS`, `DEV_USER_CHAIN_ID` |
 | `backend/.env.example` | `DEV_USER_EMAIL`, `DEV_USER_PASSWORD=` (empty), `DEV_USER_CHAIN_ID`, `CACHE_URL`, `DJANGO_CSRF_TRUSTED_ORIGINS` |
 
@@ -300,18 +303,21 @@ Backend (these need a live database, unlike batch A):
    `X-Forwarded-For` header does not change the key; the production cache check rejects
    `LocMemCache` and accepts a shared backend.
 10. D8: a session older than 8 hours gets `401 session_expired` even though the idle timeout is
-    fresh; in-flight idle timeout still works; a session without `login_at` is expired; logout
-    leaves no replayable session; `login_at` is stamped at login and the key rotates.
+    fresh; an authenticated request slides the idle expiry; a public request with a session cookie
+    neither loads nor saves it; a session without `login_at` is expired; logout leaves no replayable
+    session; `login_at` is stamped at login and the key rotates.
 
 Frontend:
 
 11. The strings module is the only place with user-visible text (a test over `src/`).
-12. The login form renders its five states from a mocked API client.
+12. The login form renders each state (idle, pending, validation, wrong credentials, throttled,
+    network, unexpected, expired) from a mocked API client.
 13. The proxy route sets `X-CSRFToken` from the cookie, does not set it when the cookie is absent,
     forwards the session cookie, and passes `Set-Cookie` back unchanged.
 14. The protected page redirects to login on `401`/`403`.
-15. The generated types are current: a backend test compares `frontend/openapi.json` with the live
-    schema, and `npm run check:api-types` compares `schema.d.ts` with the file.
+15. The generated types are current: a backend test generates the fixture dataset, compares
+    `frontend/openapi.json` with the live schema (authentication and inventory endpoints), and
+    `npm run check:api-types` compares `schema.d.ts` with the file.
 
 **Local consequence, stated honestly:** the backend tests are `django_db`, so they need a running
 PostgreSQL. It is running (G6 approved, 2026-12-07), so the full suite is green locally; without it

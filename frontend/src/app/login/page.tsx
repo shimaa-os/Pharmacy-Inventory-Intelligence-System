@@ -7,6 +7,8 @@ import { ApiRequestError } from "@/lib/api";
 import { login } from "@/lib/auth";
 import { strings } from "@/lib/strings";
 
+import styles from "../ui.module.css";
+
 function messageFor(error: unknown): string {
   if (!(error instanceof ApiRequestError)) {
     return strings.login.unexpected;
@@ -69,23 +71,23 @@ export default function LoginPage() {
   }
 
   return (
-    <section className="card">
+    <section className={styles.card}>
       <h1>{strings.login.title}</h1>
-      <p className="subtitle">{strings.login.subtitle}</p>
+      <p className={styles.subtitle}>{strings.login.subtitle}</p>
 
       {info ? (
-        <p className="message info" role="status">
+        <p className={`${styles.message} ${styles.info}`} role="status">
           {info}
         </p>
       ) : null}
       {error ? (
-        <p className="message error" role="alert">
+        <p className={`${styles.message} ${styles.error}`} role="alert">
           {error}
         </p>
       ) : null}
 
       <form onSubmit={onSubmit} noValidate>
-        <div className="field">
+        <div className={styles.field}>
           <label htmlFor="email">{strings.login.emailLabel}</label>
           <input
             id="email"
@@ -98,7 +100,7 @@ export default function LoginPage() {
           />
         </div>
 
-        <div className="field">
+        <div className={styles.field}>
           <label htmlFor="password">{strings.login.passwordLabel}</label>
           <input
             id="password"
@@ -111,7 +113,7 @@ export default function LoginPage() {
           />
         </div>
 
-        <button className="primary" type="submit" disabled={pending}>
+        <button className={styles.primary} type="submit" disabled={pending}>
           {pending ? strings.login.submitting : strings.login.submit}
         </button>
       </form>

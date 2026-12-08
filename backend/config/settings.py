@@ -114,11 +114,12 @@ CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=["http://
 # A CSRF failure on an auth view must be JSON, not Django's HTML page (config.api_errors).
 CSRF_FAILURE_VIEW = "config.api_errors.csrf_failure"
 
-# D8: 30 minutes idle, plus an independent 8-hour absolute lifetime enforced by the session
-# authenticator (SESSION_SAVE_EVERY_REQUEST keeps the idle clock moving on every request; the
-# absolute clock is stamped once at login and never slides).
+# D8: 30 minutes idle, plus an independent 8-hour absolute lifetime. The authenticator slides the
+# idle clock only on authenticated requests (`request.session.set_expiry`), so a public request with
+# a session cookie neither loads nor saves it; the absolute clock is stamped once at login and never
+# slides.
 SESSION_COOKIE_AGE = 30 * 60
-SESSION_SAVE_EVERY_REQUEST = True
+SESSION_SAVE_EVERY_REQUEST = False
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_ABSOLUTE_LIFETIME_SECONDS = 8 * 60 * 60
 

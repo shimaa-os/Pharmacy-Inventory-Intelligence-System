@@ -7,6 +7,8 @@ import { ApiRequestError } from "@/lib/api";
 import { logout, me, type SessionUser } from "@/lib/auth";
 import { strings } from "@/lib/strings";
 
+import styles from "./ui.module.css";
+
 export default function HomePage() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -53,9 +55,9 @@ export default function HomePage() {
 
   if (error) {
     return (
-      <section className="card">
+      <section className={styles.card}>
         <h1>{strings.home.title}</h1>
-        <p className="message error" role="alert">
+        <p className={`${styles.message} ${styles.error}`} role="alert">
           {error}
         </p>
       </section>
@@ -64,9 +66,9 @@ export default function HomePage() {
 
   if (!user) {
     return (
-      <section className="card">
+      <section className={styles.card}>
         <h1>{strings.home.title}</h1>
-        <p className="message info" role="status">
+        <p className={`${styles.message} ${styles.info}`} role="status">
           {strings.home.loading}
         </p>
       </section>
@@ -74,13 +76,13 @@ export default function HomePage() {
   }
 
   return (
-    <section className="card">
+    <section className={styles.card}>
       <h1>{strings.home.title}</h1>
-      <div className="session">
+      <div className={styles.session}>
         <p>
-          {strings.home.signedInAs} <span className="email">{user.email}</span>
+          {strings.home.signedInAs} <span className={styles.email}>{user.email}</span>
         </p>
-        <button className="primary" type="button" onClick={onLogout} disabled={pending}>
+        <button className={styles.primary} type="button" onClick={onLogout} disabled={pending}>
           {pending ? strings.home.loggingOut : strings.home.logout}
         </button>
       </div>

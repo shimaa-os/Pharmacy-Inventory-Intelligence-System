@@ -69,6 +69,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branches/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["branches_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health/": {
         parameters: {
             query?: never;
@@ -86,14 +102,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory/snapshots/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_snapshots_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["products_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Branch: {
+            branch_id: string;
+            name: string;
+        };
+        BranchPage: {
+            count: number;
+            /** Format: uri-reference */
+            next: string | null;
+            /** Format: uri-reference */
+            previous: string | null;
+            results: components["schemas"]["Branch"][];
+        };
+        Error: {
+            detail: string;
+            code: string;
+        };
+        /**
+         * @description * `fresh` - fresh
+         *     * `stale` - stale
+         *     * `unknown` - unknown
+         * @enum {string}
+         */
+        FreshnessEnum: "fresh" | "stale" | "unknown";
         Health: {
             status: string;
             database: boolean;
         };
+        /**
+         * @description * `missing_as_of` - missing_as_of
+         *     * `invalid_as_of` - invalid_as_of
+         *     * `future_as_of` - future_as_of
+         * @enum {string}
+         */
+        IssueEnum: "missing_as_of" | "invalid_as_of" | "future_as_of";
         Login: {
             /** Format: email */
             email: string;
@@ -104,6 +182,39 @@ export interface components {
             readonly id: number;
             /** Format: email */
             readonly email: string;
+        };
+        /** @enum {unknown} */
+        NullEnum: null;
+        Product: {
+            product_id: string;
+            name: string;
+            dosage_form: string;
+            route: string;
+        };
+        ProductPage: {
+            count: number;
+            /** Format: uri-reference */
+            next: string | null;
+            /** Format: uri-reference */
+            previous: string | null;
+            results: components["schemas"]["Product"][];
+        };
+        Snapshot: {
+            product_id: string;
+            product_name: string;
+            quantity: number;
+            /** Format: date-time */
+            as_of: string | null;
+            freshness: components["schemas"]["FreshnessEnum"];
+            issue: (components["schemas"]["IssueEnum"] | components["schemas"]["NullEnum"]) | null;
+        };
+        SnapshotPage: {
+            count: number;
+            /** Format: uri-reference */
+            next: string | null;
+            /** Format: uri-reference */
+            previous: string | null;
+            results: components["schemas"]["Snapshot"][];
         };
     };
     responses: never;
@@ -194,6 +305,41 @@ export interface operations {
             };
         };
     };
+    branches_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     health_retrieve: {
         parameters: {
             query?: never;
@@ -217,6 +363,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    inventory_snapshots_list: {
+        parameters: {
+            query: {
+                /** @description A branch id. */
+                branch: string;
+                /** @description Page number, starting at 1. */
+                page?: number;
+                /** @description Items per page: 1 to 200, default 50. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    products_list: {
+        parameters: {
+            query?: {
+                /** @description Page number, starting at 1. */
+                page?: number;
+                /** @description Items per page: 1 to 200, default 50. */
+                page_size?: number;
+                /** @description Part of a product name, at most 100 characters. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

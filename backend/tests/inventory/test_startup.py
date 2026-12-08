@@ -108,13 +108,24 @@ def test_the_default_schema_without_the_api_has_no_inventory_paths(tmp_path):
 # ---- a wrong enabled configuration stops start-up ------------------------------------------
 
 
+def test_a_missing_dev_user_chain_stops_start_up(fixture_dir):
+    env = {"INVENTORY_DATA_DIR": str(fixture_dir), "INVENTORY_CHAIN_ID": "chain-01"}
+    refused(run(["check"], env), "DEV_USER_CHAIN_ID is required")
+
+
+def test_a_mismatched_dev_user_chain_stops_start_up(fixture_dir):
+    result = run(["check"], enabled(fixture_dir, DEV_USER_CHAIN_ID="chain-02"))
+    refused(result, "DEV_USER_CHAIN_ID does not match")
+
+
 def test_a_missing_chain_stops_start_up(fixture_dir):
     refused(run(["check"], {"INVENTORY_DATA_DIR": str(fixture_dir)}), "INVENTORY_CHAIN_ID")
 
 
 def test_an_unknown_chain_stops_start_up(fixture_dir):
-    result = run(["check"], enabled(fixture_dir, INVENTORY_CHAIN_ID="chain-99"))
-    refused(result, "chain 'chain-99' is not in chains.csv")
+    # D3 must stay consistent so the inventory dataset check is the one that fails.
+    extra = enabled(fixture_dir, INVENTORY_CHAIN_ID="chain-99", DEV_USER_CHAIN_ID="chain-99")
+    refused(run(["check"], extra), "chain 'chain-99' is not in chains.csv")
 
 
 def test_a_missing_data_dir_stops_start_up(tmp_path):
@@ -123,7 +134,8 @@ def test_a_missing_data_dir_stops_start_up(tmp_path):
 
 def test_a_manifest_profile_that_differs_stops_start_up(tmp_path):
     root = write_dataset(tmp_path, standard_snapshots(), profile="demo")
-    result = run(["check"], enabled(root, INVENTORY_CHAIN_ID="c1"))
+    # D3 must stay consistent so the manifest check is the one that fails.
+    result = run(["check"], enabled(root, INVENTORY_CHAIN_ID="c1", DEV_USER_CHAIN_ID="c1"))
     refused(result, "names the profile 'demo'")
 
 
