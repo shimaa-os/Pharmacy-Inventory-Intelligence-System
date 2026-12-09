@@ -24,11 +24,11 @@ criterion 2). The only time handling is formatting `as_of` for display.
 | `/products` | paginated product list, searchable by name |
 | `/branches/[branchId]` | paginated stock snapshot table for one branch |
 
-The protected routes live in one Next.js route group, `app/(protected)/`, whose client layout
-wraps them in a single `SessionGate`: it calls `me()` once, redirects to `/login?reason=expired`
-on `401`, to `/login` on `403`, and shows the page error for anything else. The gate also renders
-the header (app name, branches/products links, signed-in email, sign out). The login page and the
-API proxy stay outside the group.
+The protected routes live under `app/(protected)/` so the login page and the API proxy stay out of
+the gate. Each page wraps its content in a `SessionGate`: it calls `me()` once per page load,
+redirects to `/login?reason=expired` on `401`, to `/login` on `403`, and shows the page error for
+anything else. The gate also renders the header (app name, branches/products links, signed-in
+email, sign out).
 
 ## 3. Files
 
@@ -38,10 +38,10 @@ API proxy stay outside the group.
 | `frontend/src/lib/format.ts` | `formatAsOf` only (Intl formatting; `null` becomes the em-dash string) |
 | `frontend/src/components/session-gate.tsx` | session load, redirects, header and sign out |
 | `frontend/src/components/freshness-badge.tsx` | badge for `fresh`, `stale`, `unknown`; the issue is shown as supporting text |
+| `frontend/src/components/load-error.tsx` | the retryable error state shared by the lists and the session gate |
 | `frontend/src/components/pagination.tsx` | previous/next controls built from the server's `previous`/`next` URLs |
 | `frontend/src/components/disclaimer.tsx` | the approved disclaimer, rendered by the root layout footer |
 | `frontend/src/components/views.module.css` | layout for the header, tables, badges, search form and pagination |
-| `frontend/src/app/(protected)/layout.tsx` | the single `SessionGate` for all protected routes |
 | `frontend/src/app/(protected)/page.tsx` | branch list (replaces the batch B session card) |
 | `frontend/src/app/(protected)/products/page.tsx` | product list |
 | `frontend/src/app/(protected)/branches/[branchId]/page.tsx` | stock view |
