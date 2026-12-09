@@ -8,6 +8,7 @@ Rules:
 - Enforced by ``tests/domain/test_independence.py``.
 
 Contents: ``freshness`` (inventory data freshness), ``coverage`` (stock coverage),
-``matching`` (medication matching). Only data types exist so far; the functions named in the
+``matching`` (medication matching). ``freshness`` also holds ``assess_freshness`` (P3, ADR-0013);
+the other modules are data types only so far; the functions named in the
 module docstrings are contracts to be implemented in later phases (P5 and P6).
 """

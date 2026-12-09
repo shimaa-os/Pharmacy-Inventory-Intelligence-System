@@ -1,18 +1,20 @@
 """Inventory data freshness: how trustworthy is a stock observation? (FR-05, FR-06, NFR-02)
 
-Types only. Planned contract (P5)::
+``assess_freshness(observation, now, policy)`` implements the rule decided in ADR-0013 (Q22):
 
-    assess_freshness(observation: StockObservation, now: datetime, policy: FreshnessPolicy)
-        -> FreshnessAssessment
+* ``as_of`` missing                         -> ``unknown`` with the issue ``missing_as_of``;
+* ``as_of`` timezone-naive or malformed     -> ``unknown`` with the issue ``invalid_as_of``;
+* ``as_of`` later than ``now``              -> ``unknown`` with the issue ``future_as_of``
+  (zero tolerance: a future timestamp is never ``fresh``);
+* ``0 <= age <= policy.max_age``            -> ``fresh`` (exactly ``max_age`` is fresh);
+* ``age > policy.max_age``                  -> ``stale``.
 
-``now`` is always passed in explicitly (no clock inside the domain) so results are reproducible.
+There is one threshold and no fourth state. The 72-hour threshold of Q5 is not part of this
+classification. Every ``unknown`` result carries an issue; ``fresh`` and ``stale`` results carry
+none.
 
-PROVISIONAL SHAPE (open question Q22). Q5 was accepted on 2026-11-19 (ADR-0007) as "24h fresh, >72h
-stale", which leaves 24-72h undefined. Q22 asks which status applies in that gap and whether there
-is one threshold or two. The types below do NOT answer that: a single ``max_age`` and the three
-statuses ``fresh``/``stale``/``unknown`` are only a placeholder shape. If Q22 adds an intermediate
-status or a second threshold, ``FreshnessStatus``, ``FreshnessPolicy`` and the tests that pin them
-will change. ``FreshnessPolicy`` has no default for the same reason.
+``now`` is always passed in explicitly (no clock inside the domain) so results are reproducible, and
+the policy is passed in because the domain holds no business-rule values (ADR-0005).
 """
 
 from dataclasses import dataclass
@@ -21,18 +23,26 @@ from enum import Enum
 
 
 class FreshnessStatus(Enum):
-    """Provisional: three values as in ``docs/DATABASE_DESIGN.md``; Q22 may add a fourth."""
+    """The three freshness states of the API contract (ADR-0013): no ``aging`` state."""
 
     FRESH = "fresh"
     STALE = "stale"
     UNKNOWN = "unknown"
 
 
+class FreshnessIssue(Enum):
+    """Why an observation is ``unknown``. The values are part of the API contract (ADR-0013 H5)."""
+
+    MISSING_AS_OF = "missing_as_of"
+    INVALID_AS_OF = "invalid_as_of"
+    FUTURE_AS_OF = "future_as_of"
+
+
 @dataclass(frozen=True, slots=True)
 class FreshnessPolicy:
-    """How old an observation may be before it is no longer trusted. No default (Q5/Q22).
+    """How old an observation may be before it is no longer fresh. No default value (ADR-0005).
 
-    Provisional: a single ``max_age`` presumes one threshold, which Q22 has not decided.
+    The caller passes the value (in P3: one global setting, ADR-0013 clarification B).
     """
 
     max_age: timedelta
@@ -42,15 +52,54 @@ class FreshnessPolicy:
 class StockObservation:
     """A reported stock quantity and when it was reported.
 
-    Data is carried as given: ``quantity`` may be negative and ``as_of`` may be missing
-    (timezone-aware when present). Interpreting such values is the job of later functions.
+    Data is carried as given: ``quantity`` may be negative and ``as_of`` may be missing or
+    timezone-naive. ``as_of_malformed`` is set by the caller when the source held an ``as_of`` value
+    that could not be read as a timestamp (``as_of`` is then ``None``).
     """
 
     quantity: int
     as_of: datetime | None
+    as_of_malformed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class FreshnessAssessment:
+    """The result: a status, the age when it is known, and the issue behind ``unknown``."""
+
     status: FreshnessStatus
     age: timedelta | None
+    issue: FreshnessIssue | None = None
+
+
+def is_timezone_aware(value: datetime) -> bool:
+    """True when ``value`` carries a usable UTC offset, not merely a ``tzinfo`` object.
+
+    One definition for the whole codebase: the domain classifies ``unknown``/``invalid_as_of`` with
+    it, and the service uses the same helper to decide whether the response may show ``as_of``, so
+    the API can never call a timestamp valid that the domain calls invalid.
+    """
+    return value.tzinfo is not None and value.utcoffset() is not None
+
+
+def assess_freshness(
+    observation: StockObservation, now: datetime, policy: FreshnessPolicy
+) -> FreshnessAssessment:
+    """Classify one observation as of ``now``. ``now`` must be timezone-aware."""
+    if not is_timezone_aware(now):
+        raise ValueError("now must be timezone-aware")
+    if observation.as_of_malformed:
+        return _unknown(FreshnessIssue.INVALID_AS_OF)
+    as_of = observation.as_of
+    if as_of is None:
+        return _unknown(FreshnessIssue.MISSING_AS_OF)
+    if not is_timezone_aware(as_of):
+        return _unknown(FreshnessIssue.INVALID_AS_OF)
+    if as_of > now:
+        return _unknown(FreshnessIssue.FUTURE_AS_OF)
+    age = now - as_of
+    status = FreshnessStatus.FRESH if age <= policy.max_age else FreshnessStatus.STALE
+    return FreshnessAssessment(status=status, age=age)
+
+
+def _unknown(issue: FreshnessIssue) -> FreshnessAssessment:
+    return FreshnessAssessment(status=FreshnessStatus.UNKNOWN, age=None, issue=issue)

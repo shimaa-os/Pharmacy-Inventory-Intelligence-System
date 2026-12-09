@@ -6,7 +6,11 @@ __pycache__/
 .ruff_cache/
 node_modules/
 .next/
+*.tsbuildinfo
 db.sqlite3
+
+# Editor settings are per-machine and deliberately never committed
+.vscode/
 
 # Synthetic data written by the generate_synthetic_data command (never commit it)
 synthetic_output/

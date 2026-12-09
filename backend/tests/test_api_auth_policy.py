@@ -35,7 +35,7 @@ from apps.accounts.models import User
 from config.health import health
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-SESSION_AUTH = "rest_framework.authentication.SessionAuthentication"
+SESSION_AUTH = "apps.accounts.authentication.AbsoluteSessionAuthentication"
 JSON_RENDERER = "rest_framework.renderers.JSONRenderer"
 BROWSABLE_RENDERER = "rest_framework.renderers.BrowsableAPIRenderer"
 
@@ -116,7 +116,7 @@ def session_user(monkeypatch, settings):
 # --- Configuration ------------------------------------------------------------------------------
 def test_default_authentication_is_session_only():
     classes = [cls.__name__ for cls in api_settings.DEFAULT_AUTHENTICATION_CLASSES]
-    assert classes == ["SessionAuthentication"]
+    assert classes == ["AbsoluteSessionAuthentication"]
 
 
 def test_basic_authentication_is_not_an_effective_default():
@@ -273,6 +273,8 @@ def test_health_ignores_basic_credentials(healthy_database, credential_checks):
 
 
 def test_health_ignores_an_unknown_session_cookie(healthy_database):
+    # SESSION_SAVE_EVERY_REQUEST is off and the health view never resolves the session, so this
+    # request neither loads nor saves a session: the test runs without database access.
     client = APIClient()
     client.cookies["sessionid"] = "a" * 32  # well-formed key (would be looked up in the DB)
     assert client.get(reverse("health")).status_code == 200
