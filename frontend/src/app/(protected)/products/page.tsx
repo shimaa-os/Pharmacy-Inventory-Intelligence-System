@@ -4,20 +4,11 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { LoadError } from "@/components/load-error";
 import { Pagination } from "@/components/pagination";
-import { SessionGate } from "@/components/session-gate";
 import styles from "@/components/views.module.css";
 import { fetchPage, productsUrl, type Page, type Product } from "@/lib/inventory";
 import { strings } from "@/lib/strings";
 
 export default function ProductsPage() {
-  return (
-    <SessionGate>
-      <ProductList />
-    </SessionGate>
-  );
-}
-
-function ProductList() {
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
   const [url, setUrl] = useState(productsUrl(""));
@@ -57,18 +48,6 @@ function ProductList() {
     setAttempt((count) => count + 1);
   }
 
-  if (failed) {
-    return <LoadError onRetry={() => setAttempt((count) => count + 1)} />;
-  }
-
-  if (page === null) {
-    return (
-      <p className={styles.notice} role="status">
-        {strings.common.loading}
-      </p>
-    );
-  }
-
   return (
     <section className={styles.page}>
       <h1>{strings.products.title}</h1>
@@ -81,6 +60,7 @@ function ProductList() {
           name="search"
           type="search"
           value={search}
+          maxLength={100}
           placeholder={strings.products.searchPlaceholder}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -89,7 +69,13 @@ function ProductList() {
         </button>
       </form>
 
-      {page.results.length === 0 ? (
+      {failed ? (
+        <LoadError onRetry={() => setAttempt((count) => count + 1)} />
+      ) : page === null ? (
+        <p className={styles.notice} role="status">
+          {strings.common.loading}
+        </p>
+      ) : page.results.length === 0 ? (
         <p className={styles.notice}>
           {term.trim() ? strings.products.noMatch : strings.products.empty}
         </p>
@@ -115,7 +101,9 @@ function ProductList() {
         </table>
       )}
 
-      <Pagination next={page.next} previous={page.previous} onNavigate={navigate} />
+      {page !== null ? (
+        <Pagination next={page.next} previous={page.previous} onNavigate={navigate} />
+      ) : null}
     </section>
   );
 }

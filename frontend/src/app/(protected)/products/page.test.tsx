@@ -9,10 +9,6 @@ import { strings } from "@/lib/strings";
 
 import ProductsPage from "./page";
 
-vi.mock("@/components/session-gate", () => ({
-  SessionGate: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-
 vi.mock("@/lib/inventory", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/inventory")>();
   return { ...actual, fetchPage: vi.fn() };
@@ -69,6 +65,25 @@ describe("the product list", () => {
 
     expect(await screen.findByText(COUGH.name)).toBeTruthy();
     expect(fetchPageMock).toHaveBeenLastCalledWith("/api/v1/products/?search=cough%20syrup");
+  });
+
+  it("starts a new search at page 1", async () => {
+    fetchPageMock
+      .mockResolvedValueOnce(envelope([AMOXICILLIN], "/api/v1/products/?page=2"))
+      .mockResolvedValueOnce(envelope([COUGH], null, "/api/v1/products/?page=1"))
+      .mockResolvedValueOnce(envelope([AMOXICILLIN]));
+    const user = userEvent.setup();
+    render(<ProductsPage />);
+
+    await screen.findByText(AMOXICILLIN.name);
+    await user.click(screen.getByRole("button", { name: strings.pagination.next }));
+    await screen.findByText(COUGH.name);
+
+    await user.type(screen.getByLabelText(strings.products.searchLabel), "amoxicillin");
+    await user.click(screen.getByRole("button", { name: strings.products.searchAction }));
+
+    expect(await screen.findByText(AMOXICILLIN.name)).toBeTruthy();
+    expect(fetchPageMock).toHaveBeenLastCalledWith("/api/v1/products/?search=amoxicillin");
   });
 
   it("follows the server next and previous URLs", async () => {

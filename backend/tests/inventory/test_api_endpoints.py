@@ -4,6 +4,8 @@ Database-free: the user is never saved and the runtime is put in place explicitl
 environment), so the endpoints are really exercised in CI (ADR-0013 owner decision 4).
 """
 
+from urllib.parse import urlsplit
+
 import pytest
 from rest_framework.test import APIClient
 
@@ -169,6 +171,18 @@ def test_a_list_is_paginated_by_default_50_per_page(many, url, params):
     assert first["previous"] is None and first["next"] is not None
     last = body(many.get(url, {**params, "page": 3}))
     assert len(last["results"]) == 20 and last["next"] is None and last["previous"] is not None
+
+
+@pytest.mark.parametrize("url, params", [(PRODUCTS, {}), (SNAPSHOTS, {"branch": "b1"})])
+def test_the_pagination_links_stay_on_the_same_origin(many, url, params):
+    """The browser must reach the page through the Next.js proxy, never the internal API origin."""
+    first = body(many.get(url, params))
+    second = body(many.get(url, {**params, "page": 2}))
+    for link in (first["next"], second["previous"], second["next"]):
+        assert link is not None
+        parts = urlsplit(link)
+        assert parts.scheme == "" and parts.netloc == ""
+        assert link.startswith("/api/v1/")
 
 
 @pytest.mark.parametrize("url, params", [(PRODUCTS, {}), (SNAPSHOTS, {"branch": "b1"})])

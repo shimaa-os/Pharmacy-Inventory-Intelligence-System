@@ -15,10 +15,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/components/session-gate", () => ({
-  SessionGate: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-
 vi.mock("@/lib/inventory", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/inventory")>();
   return { ...actual, listBranches: vi.fn() };

@@ -105,14 +105,3 @@
 .info {
   color: var(--muted);
 }
-
-.session {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.email {
-  font-weight: 600;
-  word-break: break-all;
-}

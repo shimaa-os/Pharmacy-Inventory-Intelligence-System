@@ -2,7 +2,10 @@
 
 Status: **approved by owner instruction on 2026-12-08** ("merge and continue your work ...
 finish your work"). It implements the batch C row of the approved P3 baseline
-(`docs/design/P3_IMPLEMENTATION_PLAN.md`, section 8) with no new dependency and no backend change.
+(`docs/design/P3_IMPLEMENTATION_PLAN.md`, section 8) with no new dependency. Review found one
+contract defect the batch is the first consumer of: Django's pagination links were absolute URLs
+pointing at the internal API host, so the browser left the same-origin proxy; they are now relative
+paths, exactly as the schema already documented (`uri-reference`).
 
 ## 1. Scope
 
@@ -24,11 +27,11 @@ criterion 2). The only time handling is formatting `as_of` for display.
 | `/products` | paginated product list, searchable by name |
 | `/branches/[branchId]` | paginated stock snapshot table for one branch |
 
-The protected routes live under `app/(protected)/` so the login page and the API proxy stay out of
-the gate. Each page wraps its content in a `SessionGate`: it calls `me()` once per page load,
-redirects to `/login?reason=expired` on `401`, to `/login` on `403`, and shows the page error for
-anything else. The gate also renders the header (app name, branches/products links, signed-in
-email, sign out).
+The protected routes live in one Next.js route group, `app/(protected)/`, whose client layout
+wraps them in a single `SessionGate`: it calls `me()` once, redirects to `/login?reason=expired`
+on `401`, to `/login` on `403`, and shows the page error for anything else. The gate also renders
+the header (app name, branches/products links, signed-in email, sign out). The login page and the
+API proxy stay outside the group.
 
 ## 3. Files
 
@@ -42,6 +45,7 @@ email, sign out).
 | `frontend/src/components/pagination.tsx` | previous/next controls built from the server's `previous`/`next` URLs |
 | `frontend/src/components/disclaimer.tsx` | the approved disclaimer, rendered by the root layout footer |
 | `frontend/src/components/views.module.css` | layout for the header, tables, badges, search form and pagination |
+| `frontend/src/app/(protected)/layout.tsx` | the single `SessionGate` for all protected routes |
 | `frontend/src/app/(protected)/page.tsx` | branch list (replaces the batch B session card) |
 | `frontend/src/app/(protected)/products/page.tsx` | product list |
 | `frontend/src/app/(protected)/branches/[branchId]/page.tsx` | stock view |
@@ -71,8 +75,9 @@ Library). Styling stays plain CSS Modules; `globals.css` keeps only the reset an
 
 ## 5. Tests
 
-Backend: no new test; the batch B drift test already regenerates the full schema, including the
-inventory endpoints.
+Backend: the pagination contract test now asserts that `next`/`previous` are same-origin paths
+(`/api/v1/...`, no scheme or host), so a browser cannot bypass the proxy. The batch B drift test
+already regenerates the full schema, including the inventory endpoints.
 
 Frontend (Vitest + Testing Library, plain assertions only):
 

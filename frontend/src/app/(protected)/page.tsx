@@ -4,20 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { LoadError } from "@/components/load-error";
-import { SessionGate } from "@/components/session-gate";
 import styles from "@/components/views.module.css";
 import { listBranches, type Branch, type Page } from "@/lib/inventory";
 import { strings } from "@/lib/strings";
 
 export default function BranchesPage() {
-  return (
-    <SessionGate>
-      <BranchList />
-    </SessionGate>
-  );
-}
-
-function BranchList() {
   const [page, setPage] = useState<Page<Branch> | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -41,23 +32,18 @@ function BranchList() {
     };
   }, [attempt]);
 
-  if (failed) {
-    return <LoadError onRetry={() => setAttempt((count) => count + 1)} />;
-  }
-
-  if (page === null) {
-    return (
-      <p className={styles.notice} role="status">
-        {strings.common.loading}
-      </p>
-    );
-  }
-
   return (
     <section className={styles.page}>
       <h1>{strings.branches.title}</h1>
       <p className={styles.subtitle}>{strings.branches.subtitle}</p>
-      {page.results.length === 0 ? (
+
+      {failed ? (
+        <LoadError onRetry={() => setAttempt((count) => count + 1)} />
+      ) : page === null ? (
+        <p className={styles.notice} role="status">
+          {strings.common.loading}
+        </p>
+      ) : page.results.length === 0 ? (
         <p className={styles.notice}>{strings.branches.empty}</p>
       ) : (
         <ul className={styles.branchList}>

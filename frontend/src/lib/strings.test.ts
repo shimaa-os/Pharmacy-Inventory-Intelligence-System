@@ -23,6 +23,8 @@ function stripComments(code: string): string {
 const JSX_TEXT = />\s*[A-Za-z][^<>{}]*</g;
 /** Visible attribute values written as literals instead of `{strings...}`. */
 const LITERAL_VISIBLE_ATTRIBUTE = /\b(?:placeholder|aria-label|title|alt)="/;
+/** A quoted string inside a JSX expression, e.g. `{ok ? "Yes" : "No"}`. */
+const JSX_EXPRESSION_STRING = /\{[^{}]*"[^"]+"[^{}]*\}/;
 
 const components = walk(SRC).filter(
   (path) =>
@@ -43,7 +45,14 @@ describe("the strings module", () => {
       expect(LITERAL_VISIBLE_ATTRIBUTE.test(code), `${name} has a literal visible attribute`).toBe(
         false,
       );
-      expect(code.includes("@/lib/strings"), `${name} must import the strings module`).toBe(true);
+      // A pure wrapper (the protected layout) has no copy of its own; every other component must
+      // take its copy from strings.ts, including text inside JSX expressions.
+      if (!code.includes("@/lib/strings")) {
+        expect(
+          JSX_EXPRESSION_STRING.test(code),
+          `${name} renders a string literal without the strings module`,
+        ).toBe(false);
+      }
     }
   });
 });

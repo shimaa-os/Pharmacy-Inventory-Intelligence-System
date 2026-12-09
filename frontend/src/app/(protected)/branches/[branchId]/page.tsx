@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 import { FreshnessBadge } from "@/components/freshness-badge";
 import { LoadError } from "@/components/load-error";
 import { Pagination } from "@/components/pagination";
-import { SessionGate } from "@/components/session-gate";
 import styles from "@/components/views.module.css";
 import { ApiRequestError } from "@/lib/api";
 import { formatAsOf } from "@/lib/format";
@@ -17,11 +16,7 @@ import { strings } from "@/lib/strings";
 export default function StockPage() {
   const params = useParams<{ branchId: string }>();
   const branchId = typeof params.branchId === "string" ? params.branchId : "";
-  return (
-    <SessionGate>
-      <StockList key={branchId} branchId={branchId} />
-    </SessionGate>
-  );
+  return <StockList key={branchId} branchId={branchId} />;
 }
 
 function StockList({ branchId }: { branchId: string }) {
@@ -56,33 +51,6 @@ function StockList({ branchId }: { branchId: string }) {
     </Link>
   );
 
-  if (failure !== null) {
-    if (failure.status === 400) {
-      return (
-        <section className={styles.page}>
-          {backLink}
-          <p className={styles.notice} role="alert">
-            {strings.stock.notFound}
-          </p>
-        </section>
-      );
-    }
-    return (
-      <section className={styles.page}>
-        {backLink}
-        <LoadError onRetry={() => setAttempt((count) => count + 1)} />
-      </section>
-    );
-  }
-
-  if (page === null) {
-    return (
-      <p className={styles.notice} role="status">
-        {strings.common.loading}
-      </p>
-    );
-  }
-
   return (
     <section className={styles.page}>
       {backLink}
@@ -91,35 +59,51 @@ function StockList({ branchId }: { branchId: string }) {
         {strings.stock.forBranch} <span className={styles.code}>{branchId}</span>
       </p>
 
-      {page.results.length === 0 ? (
-        <p className={styles.notice}>{strings.stock.empty}</p>
+      {failure !== null ? (
+        failure.status === 400 ? (
+          <p className={styles.notice} role="alert">
+            {strings.stock.notFound}
+          </p>
+        ) : (
+          <LoadError onRetry={() => setAttempt((count) => count + 1)} />
+        )
+      ) : page === null ? (
+        <p className={styles.notice} role="status">
+          {strings.common.loading}
+        </p>
       ) : (
-        <table className={styles.table}>
-          <caption className={styles.caption}>{strings.stock.tableLabel}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{strings.stock.product}</th>
-              <th scope="col">{strings.stock.quantity}</th>
-              <th scope="col">{strings.stock.asOf}</th>
-              <th scope="col">{strings.stock.freshness}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.results.map((snapshot) => (
-              <tr key={snapshot.product_id}>
-                <th scope="row">{snapshot.product_name}</th>
-                <td>{snapshot.quantity}</td>
-                <td>{formatAsOf(snapshot.as_of)}</td>
-                <td>
-                  <FreshnessBadge freshness={snapshot.freshness} issue={snapshot.issue} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+        <>
+          {page.results.length === 0 ? (
+            <p className={styles.notice}>{strings.stock.empty}</p>
+          ) : (
+            <table className={styles.table}>
+              <caption className={styles.caption}>{strings.stock.tableLabel}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{strings.stock.product}</th>
+                  <th scope="col">{strings.stock.quantity}</th>
+                  <th scope="col">{strings.stock.asOf}</th>
+                  <th scope="col">{strings.stock.freshness}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.results.map((snapshot) => (
+                  <tr key={snapshot.product_id}>
+                    <th scope="row">{snapshot.product_name}</th>
+                    <td>{snapshot.quantity}</td>
+                    <td>{formatAsOf(snapshot.as_of)}</td>
+                    <td>
+                      <FreshnessBadge freshness={snapshot.freshness} issue={snapshot.issue} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
 
-      <Pagination next={page.next} previous={page.previous} onNavigate={setUrl} />
+          <Pagination next={page.next} previous={page.previous} onNavigate={setUrl} />
+        </>
+      )}
     </section>
   );
 }

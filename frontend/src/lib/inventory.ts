@@ -10,13 +10,12 @@ export type Branch = components["schemas"]["Branch"];
 export type Product = components["schemas"]["Product"];
 export type Snapshot = components["schemas"]["Snapshot"];
 
-/** The pagination envelope shared by the three list endpoints. */
-export type Page<T> = {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: T[];
-};
+/**
+ * The pagination envelope shared by the three list endpoints. It is derived from the generated
+ * schema instead of being retyped, so a contract change cannot drift silently.
+ */
+type Envelope = components["schemas"]["ProductPage"];
+export type Page<T> = Omit<Envelope, "results"> & { results: T[] };
 
 const API_ROOT = "/api/v1";
 

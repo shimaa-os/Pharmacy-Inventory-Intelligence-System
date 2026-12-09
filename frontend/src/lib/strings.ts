@@ -59,7 +59,7 @@ export const strings = {
   },
   stock: {
     title: "Stock",
-    forBranch: "Stock for branch",
+    forBranch: "Branch ID:",
     back: "Back to branches",
     product: "Product",
     quantity: "Quantity",
