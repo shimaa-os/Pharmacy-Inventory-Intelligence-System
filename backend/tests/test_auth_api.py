@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -28,8 +29,14 @@ User = get_user_model()
 
 
 @pytest.fixture(autouse=True)
-def _clean_cache():
-    """Every test starts with empty throttle counters."""
+def _clean_cache(settings):
+    """Every test starts with empty throttle counters, whatever ``CACHE_URL`` deploys.
+
+    Throttling is tested as logic, so the tests pin LocMemCache: it needs no database, and a
+    database-backed cache (CI's production-shaped ``CACHE_URL``) would make clearing a table a
+    database access that these unit tests must not require.
+    """
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
     cache.clear()
     yield
     cache.clear()
@@ -65,12 +72,21 @@ def test_csrf_endpoint_is_get_only_and_returns_no_body():
     assert "sessionid" not in response.cookies
 
 
+@override_settings(CSRF_COOKIE_SECURE=False)
 def test_csrf_cookie_flags_in_development():
     response = APIClient().get(reverse("auth-csrf"))
     cookie = response.cookies["csrftoken"]
     assert cookie["httponly"] is True
     assert cookie["samesite"] == "Lax"
-    assert bool(cookie["secure"]) is False  # the local settings use DEBUG=true
+    assert bool(cookie["secure"]) is False
+
+
+@override_settings(CSRF_COOKIE_SECURE=True)
+def test_csrf_cookie_is_secure_in_production():
+    response = APIClient().get(reverse("auth-csrf"))
+    cookie = response.cookies["csrftoken"]
+    assert cookie["httponly"] is True
+    assert bool(cookie["secure"]) is True
 
 
 def test_csrf_endpoint_rejects_other_methods():
