@@ -1,11 +1,26 @@
 /* Shared presentation for the session pages. Layout only: no business rules live in CSS. */
 
-.page {
+.body {
   display: flex;
+  flex-direction: column;
   min-height: 100vh;
-  align-items: center;
-  justify-content: center;
+}
+
+.page {
+  flex: 1;
+  display: flex;
+  width: 100%;
   padding: 1.5rem;
+}
+
+/* Auto margins centre the child without clipping a page taller than the viewport. */
+.page > * {
+  margin: auto;
+}
+
+.footer {
+  padding: 0 1.5rem 1.25rem;
+  text-align: center;
 }
 
 .card {
@@ -89,15 +104,4 @@
 
 .info {
   color: var(--muted);
-}
-
-.session {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.email {
-  font-weight: 600;
-  word-break: break-all;
 }

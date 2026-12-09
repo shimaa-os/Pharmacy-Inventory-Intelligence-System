@@ -6,6 +6,8 @@ HTTP 400 in the common error format. DRF's own defaults (a 404 for a bad page, a
 clamp for a bad ``page_size``, the ``last`` shortcut) are switched off.
 """
 
+from urllib.parse import urlsplit
+
 from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
@@ -26,6 +28,12 @@ class StandardPagination(PageNumberPagination):
     max_page_size = MAX_PAGE_SIZE
     last_page_strings = ()
 
+    def get_next_link(self):
+        return _relative_link(super().get_next_link())
+
+    def get_previous_link(self):
+        return _relative_link(super().get_previous_link())
+
     def get_page_size(self, request):
         raw = request.query_params.get(self.page_size_query_param)
         if raw is None:
@@ -43,6 +51,20 @@ class StandardPagination(PageNumberPagination):
             return super().paginate_queryset(queryset, request, view)
         except NotFound:
             raise invalid_parameter(self.page_query_param) from None
+
+
+def _relative_link(link: str | None) -> str | None:
+    """The browser must call the same-origin Next.js proxy, never the Django origin (ADR-0013 D4.1).
+
+    DRF builds an absolute URI from the request. Its host is the proxy's internal target
+    (``api:8000`` in Compose), which a browser cannot reach, so the contract is a path plus query
+    string. The OpenAPI schema already documents ``next`` and ``previous`` as ``uri-reference``
+    (F6).
+    """
+    if link is None:
+        return None
+    parts = urlsplit(link)
+    return f"{parts.path}?{parts.query}" if parts.query else parts.path
 
 
 def single_page(items: list) -> Response:

@@ -2,7 +2,10 @@
 
 Status: **approved by owner instruction on 2026-12-08** ("merge and continue your work ...
 finish your work"). It implements the batch C row of the approved P3 baseline
-(`docs/design/P3_IMPLEMENTATION_PLAN.md`, section 8) with no new dependency and no backend change.
+(`docs/design/P3_IMPLEMENTATION_PLAN.md`, section 8) with no new dependency. Review found one
+contract defect the batch is the first consumer of: Django's pagination links were absolute URLs
+pointing at the internal API host, so the browser left the same-origin proxy; they are now relative
+paths, exactly as the schema already documented (`uri-reference`).
 
 ## 1. Scope
 
@@ -38,6 +41,7 @@ API proxy stay outside the group.
 | `frontend/src/lib/format.ts` | `formatAsOf` only (Intl formatting; `null` becomes the em-dash string) |
 | `frontend/src/components/session-gate.tsx` | session load, redirects, header and sign out |
 | `frontend/src/components/freshness-badge.tsx` | badge for `fresh`, `stale`, `unknown`; the issue is shown as supporting text |
+| `frontend/src/components/load-error.tsx` | the retryable error state shared by the lists and the session gate |
 | `frontend/src/components/pagination.tsx` | previous/next controls built from the server's `previous`/`next` URLs |
 | `frontend/src/components/disclaimer.tsx` | the approved disclaimer, rendered by the root layout footer |
 | `frontend/src/components/views.module.css` | layout for the header, tables, badges, search form and pagination |
@@ -71,8 +75,9 @@ Library). Styling stays plain CSS Modules; `globals.css` keeps only the reset an
 
 ## 5. Tests
 
-Backend: no new test; the batch B drift test already regenerates the full schema, including the
-inventory endpoints.
+Backend: the pagination contract test now asserts that `next`/`previous` are same-origin paths
+(`/api/v1/...`, no scheme or host), so a browser cannot bypass the proxy. The batch B drift test
+already regenerates the full schema, including the inventory endpoints.
 
 Frontend (Vitest + Testing Library, plain assertions only):
 
