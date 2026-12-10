@@ -241,7 +241,10 @@ permissions and scopes from different memberships are never combined (ADR-0014).
 platform admin may replace the `chain_admin` of a chain only when no active `chain_admin` can act, and
 the action is audited with the platform admin as actor (ADR-0014).
 
-Users are deactivated, never deleted, so the audit trail keeps its actor references. Audit rows are
+Users are deactivated, never deleted, so the audit trail keeps its actor references. An erasure request
+is served by anonymization: `email` and `full_name` are replaced with non-identifying values, the user
+is deactivated, and the user id and audit rows remain; because audit rows hold no personal data, there
+is nothing personal to erase there (ADR-0015). Audit rows are
 append-only: no endpoint, admin action or management command updates or deletes them, and the
 application database role has no `UPDATE` or `DELETE` privilege on the audit table (ADR-0014).
 

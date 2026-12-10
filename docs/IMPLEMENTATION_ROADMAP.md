@@ -52,9 +52,9 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 
 ## P4 — Database & Multi-tenancy
 - **Objective:** Real PostgreSQL schema, tenant isolation, auth, RBAC.
-- **Deliverables:** Migrations (including `branch_reporting_day` with `UNIQUE(branch_id, business_date)` and a `chain_id`, if present, matching the branch; Q23) and the design of where data-quality defects tied to transactions or to reporting are stored, the permanent representation of the return condition (returned and restocked units) and any permanent assortment storage (both left to P4 by ADR-0011), tenant-scoped managers, auth + roles, RLS (required in P4, D2, ADR-0008), Docker Compose (Postgres), seed loader (loads a branch before its reporting days).
+- **Deliverables:** Migrations (including `branch_reporting_day` with `UNIQUE(branch_id, business_date)` and a `chain_id`, if present, matching the branch; Q23) and the design of where data-quality defects tied to transactions or to reporting are stored, the permanent representation of the return condition (returned and restocked units) and any permanent assortment storage (both left to P4 by ADR-0011), tenant-scoped managers, auth + roles, RLS (required in P4, D2, ADR-0008), Docker Compose (Postgres), seed loader (loads a branch before its reporting days); the data-protection rules of ADR-0015: audit diffs with user ids only (no personal data), logging without emails, full names, passwords, session ids, CSRF tokens or authentication request bodies, erasure by anonymization, and retention periods read from settings (the 90-day log and chain-lifetime audit defaults are ASSUMPTION).
 - **Dependencies:** P1, P2.
-- **Deferred question (Q16, part 1):** the regulatory and data-protection constraints on user accounts, the audit trail and logging are decided before P4 starts.
+- **Decided (Q16, part 1):** the data-protection, audit-content and logging rules are decided in [ADR-0015](adr/0015-data-protection-audit-and-logging.md) (2026-12-10); this closes the P4 start gate.
 - **Acceptance:** **Cross-tenant leakage test suite passes for every endpoint**; each role's allowed/denied actions tested; unscoped queries only in an allow-listed place.
 - **Risks:** Tenant leakage via ORM bypass, raw SQL, admin, or background jobs. Mitigation: lint/grep rule, tests, RLS as second layer.
 
@@ -94,7 +94,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - **Dependencies:** P8 + real source information from stakeholders.
 - **Deferred question (Q16, part 3):** the privacy and compliance checklist for real data.
 - **Acceptance:** Approved integration design; no assumption of external APIs; batch/expiry migration plan reviewed.
-- **Risks:** Real data far dirtier/different than synthetic; legal/regulatory constraints. Mitigation: adapter + validation layer, staging imports.
+- **Risks:** Real data far dirtier/different than synthetic; legal/regulatory constraints. Mitigation: adapter + validation layer, staging imports. Cross-border hosting: any deployment that stores real personal data outside Egypt requires the PDPC cross-border permit; OPEN until deployment planning, does not block P4 ([ADR-0015](adr/0015-data-protection-audit-and-logging.md)).
 
 ---
 

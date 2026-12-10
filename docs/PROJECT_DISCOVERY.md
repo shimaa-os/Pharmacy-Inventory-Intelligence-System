@@ -18,7 +18,7 @@ Scope: **prototype on synthetic data**, not production. No external pharmacy API
 
 ### Out of scope for the prototype
 Approved by the owner as the scope baseline at the P0 sign-off (2026-11-20). The tags below show where each item came from; the approval does not change them.
-- Real patient data, prescriptions, dispensing records tied to people. [ASSUMPTION]
+- Real patient data, prescriptions, dispensing records tied to people, and any individual health data are an explicit non-goal. Adding any of them requires a new ADR and a fresh legal review (Q16 part 1, [ADR-0015](adr/0015-data-protection-audit-and-logging.md)). [DECIDED: ADR-0015]
 - Automatic purchase-order placement with suppliers. [DECIDED: reorder suggestions only, Q14, ADR-0007]
 - Point-of-sale integration, payments, pricing/billing. [ASSUMPTION]
 - Actual batch/expiry logic (only the model is prepared for it). [GIVEN]

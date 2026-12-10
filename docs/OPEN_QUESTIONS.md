@@ -26,7 +26,7 @@ P0 sign-off (owner, 2026-11-20): the questions that stay open are recorded as ex
 | Q13 | D | Units: one sellable unit per product in MVP (no strip/box conversion)? | Data model simplicity | **DECIDED 2026-11-19, implicitly by the Q24 answer (not asked separately):** Yes ([ADR-0007](adr/0007-p0-business-rules-and-scope.md)) |
 | Q14 | D | Does the system suggest reorder quantities only, or should it generate draft purchase requests? | Scope | **DECIDED by owner 2026-11-19:** Suggestions only ([ADR-0007](adr/0007-p0-business-rules-and-scope.md)) |
 | Q15 | S | Inter-branch transfer suggestions (move stock from a surplus branch)? | Scope | **DECIDED by owner 2026-11-19:** Out of MVP ([ADR-0007](adr/0007-p0-business-rules-and-scope.md)) |
-| Q16 | D | Regulatory/compliance constraints (pharmacy rules, data protection) that apply even to the prototype? | Disclaimers, design | **DECIDED by owner 2026-11-19 (disclaimer only):** add disclaimer "decision support, not clinical advice". **Still OPEN:** the regulatory/compliance constraints; the earlier default "None for synthetic data" was not confirmed, and the disclaimer does not resolve them ([ADR-0007](adr/0007-p0-business-rules-and-scope.md)) |
+| Q16 | D | Regulatory/compliance constraints (pharmacy rules, data protection) that apply even to the prototype? | Disclaimers, design | **DECIDED by owner 2026-11-19 (disclaimer only):** add disclaimer "decision support, not clinical advice". **Part 1 DECIDED by owner 2026-12-10:** data protection, audit content and logging ([ADR-0015](adr/0015-data-protection-audit-and-logging.md)). **Still OPEN:** parts 2 and 3, the regulatory constraints on suggesting alternatives and the privacy/compliance checklist for real data ([ADR-0007](adr/0007-p0-business-rules-and-scope.md)) |
 
 ## Architectural decisions D1-D6 (ACCEPTED 2026-11-19)
 
@@ -71,7 +71,8 @@ Accepted by the owner on 2026-11-19: [ADR-0008](adr/0008-architecture-decisions-
 
 These questions, or the parts of them listed here, stay **OPEN**. Recording a deferral does not decide
 anything, does not approve any future design or implementation, and adds no default value or business rule.
-The decided parts of each question stay decided (see the table above and the ADRs). The rules for deferrals
+The decided parts of each question stay decided (see the table above and the ADRs). Rows marked DECIDED
+are kept for history and are no longer deferred. The rules for deferrals
 are in `docs/IMPLEMENTATION_ROADMAP.md`, section "Phase gates and explicit deferrals".
 
 | Question | Part that is not decided (still OPEN) | Deferred to |
@@ -81,7 +82,7 @@ are in `docs/IMPLEMENTATION_ROADMAP.md`, section "Phase gates and explicit defer
 | Q8 | Whether the 28 days are calendar days or reported days, and the minimum reported days for confidence (the 28-day moving average without seasonality is decided) | P5 |
 | Q19 | How the development, test and production databases are separated | P4 |
 | Q20 | Whether the local-development credential in `docker-compose.yml` and CI is replaced by an environment-variable reference | P4 |
-| Q16, part 1 | Regulatory and data-protection constraints on user accounts, the audit trail (FR-17) and logging (only the disclaimer is decided) | P4: to be decided before P4 starts |
+| Q16, part 1 | Regulatory and data-protection constraints on user accounts, the audit trail (FR-17) and logging (only the disclaimer is decided) | **DECIDED 2026-12-10** ([ADR-0015](adr/0015-data-protection-audit-and-logging.md)); this deferral is closed |
 | Q16, part 2 | Regulatory constraints on suggesting medicine alternatives | P6: to be decided together with Q6, before P6 |
 | Q16, part 3 | The privacy and compliance checklist for real data | P9 (already a P9 deliverable) |
 
@@ -92,13 +93,15 @@ Dependency check for P2 (2026-11-20): P2 does not depend on Q22 (it does not com
 ### Q16: dependency analysis (2026-11-20, agreed by the owner)
 
 The documents name no jurisdiction and no regulator, so this analysis says where Q16 matters, not what the
-constraints are. The disclaimer is decided; the constraints themselves stay **OPEN**, in three parts.
+constraints are. The disclaimer is decided; part 1 (data protection, audit content and logging) is decided
+in [ADR-0015](adr/0015-data-protection-audit-and-logging.md). The remaining constraints stay **OPEN** in
+parts 2 and 3.
 
 | Phase | Depends on the open part of Q16? | Why |
 |---|---|---|
 | P2 | No, as long as the data is fully synthetic | Real patient, prescription and dispensing data are out of scope (PROJECT_DISCOVERY.md); product and ingredient names are synthetic (the P2 plan) |
 | P3 | No | Only where the disclaimer is shown, which is a UI design point |
-| P4 | Yes, part 1 | `User` stores `email` and `full_name`; the audit trail (FR-17) is unassigned; logging and log retention |
+| P4 | No (part 1 decided 2026-12-10, [ADR-0015](adr/0015-data-protection-audit-and-logging.md)) | `User` stores only `email` and `full_name` as personal data; audit content, logging, erasure and retention are decided |
 | P5, P7 | Practically no | Computation and display on synthetic data |
 | P6 | Yes, part 2 | Clinical and safety liability of suggested alternatives (roadmap P6 risks); related to the open parts of Q6 |
 | P8 | Yes | The security review is where the compliance of what exists is reviewed |

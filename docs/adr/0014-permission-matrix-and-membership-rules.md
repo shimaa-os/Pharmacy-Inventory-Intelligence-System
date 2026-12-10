@@ -101,7 +101,7 @@ records/adjustments.
 Audit rows are append-only. No endpoint, admin action or management command updates or deletes them;
 the application database role has no `UPDATE` or `DELETE` privilege on the audit table (P4 implements
 this with the role split decided for RLS). Audit retention and personal data in audit diffs are
-governed by Q16 part 1, still open.
+governed by [ADR-0015](0015-data-protection-audit-and-logging.md) (Q16 part 1).
 
 P4 acceptance tests:
 - each listed action writes exactly one audit row with actor, action, object type and object id,
@@ -146,7 +146,9 @@ P4 acceptance tests:
 - A dedicated `audit` app becomes part of the P4 module list; FR-17 is no longer unassigned.
 - The self-membership and last-admin rules are application-enforced; P4 must also decide whether they
   receive a database-level guard, and test whichever is chosen.
+- Erasure by anonymization is decided in [ADR-0015](0015-data-protection-audit-and-logging.md): email
+  and full_name are replaced, the user is deactivated, and the user id and audit rows remain.
 - The Django admin risk stays open as a P4 implementation decision; this ADR names the risk and the
   acceptance test, not the mechanism.
-- Q16 (part 1), Q19 and Q20 stay OPEN and are not decided by this ADR. Q16 part 1 is still a gate
-  before P4 starts.
+- Q16 part 1 is decided in [ADR-0015](0015-data-protection-audit-and-logging.md); Q19 and Q20 stay
+  OPEN and are not decided by this ADR.
