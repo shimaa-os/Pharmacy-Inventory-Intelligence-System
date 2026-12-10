@@ -232,8 +232,18 @@ Constraints (planned):
    later without a schema change.
 5. Nobody may create, change or deactivate their own memberships (ADR-0014).
 6. The last active `chain_admin` of a chain cannot be deactivated or demoted (ADR-0014).
+7. Re-adding a role that exists as an inactive membership reactivates that row; it never creates a
+   duplicate (ADR-0014).
 
-Users are deactivated, never deleted, so the audit trail keeps its actor references (ADR-0014).
+Authorization is evaluated per membership as a `(role, scope)` pair. An action on a branch is allowed
+only if a single active membership grants it on that branch (or chain-wide, for chain-level roles);
+permissions and scopes from different memberships are never combined (ADR-0014). Break-glass: the
+platform admin may replace the `chain_admin` of a chain only when no active `chain_admin` can act, and
+the action is audited with the platform admin as actor (ADR-0014).
+
+Users are deactivated, never deleted, so the audit trail keeps its actor references. Audit rows are
+append-only: no endpoint, admin action or management command updates or deletes them, and the
+application database role has no `UPDATE` or `DELETE` privilege on the audit table (ADR-0014).
 
 ## 5. Tenant resolution (planned, P4)
 The tenant is derived **server-side** from the authenticated user's active `Membership`; never from request

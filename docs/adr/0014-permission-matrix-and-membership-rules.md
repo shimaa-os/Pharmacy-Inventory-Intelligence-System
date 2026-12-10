@@ -1,7 +1,9 @@
 # ADR-0014: Permission matrix and membership rules
 
 ## Status
-Accepted - 2026-12-10, owner decision. This ADR supersedes the "assumption" status of the
+Accepted - 2026-12-10, owner decision. Amended 2026-12-10 - owner-approved corrections to the
+authorization model, audit immutability, break-glass and Django admin scope; the amendment markers
+are in decisions 1, 3, 4 and 5. This ADR supersedes the "assumption" status of the
 permission matrix in `docs/PROJECT_DISCOVERY.md` section 3. The five tenant roles themselves are not
 changed: Q2 (ADR-0007) already decided them, and Q3 (one chain per user, ADR-0007) is unchanged.
 FR-17 was unassigned until now; decision 4 below assigns it.
@@ -24,10 +26,21 @@ shape, which is what this ADR does. It records rules only; no code is added here
 hold several roles in the same branch (for example a branch manager who is also the pharmacist).
 One active chain per user (Q3, ADR-0007) is unchanged.
 
+Authorization is evaluated per membership as a `(role, scope)` pair. An action on a branch is allowed
+only if a single active membership grants that action on that branch (or chain-wide, for chain-level
+roles). Permissions and scopes from different memberships are never combined.
+
+Re-adding a role that already exists as an inactive membership reactivates that row; it never creates
+a duplicate.
+
 P4 acceptance tests:
 - the database rejects a duplicate `(user, chain, branch, role)` row, including when `branch` is null;
-- two rows that differ only by `role` are accepted, and the user receives the union of the two roles'
+- two rows that differ only by `role` are accepted, and each grants only its own `(role, scope)`
   permissions;
+- a user who is `branch_manager` of branch A and `pharmacist` of branch B can approve alternatives
+  only in B, and cannot approve in A;
+- re-adding a role that exists as an inactive membership reactivates the row and does not create a
+  duplicate;
 - a second active membership in another chain is rejected by the service-level MVP rule of Q3.
 
 ### 2. Branch scope of each role
@@ -54,6 +67,8 @@ P4 acceptance tests:
 Additional rules:
 - Nobody may create, change or deactivate their own memberships.
 - The last active `chain_admin` of a chain cannot be deactivated or demoted.
+- Break-glass: the platform admin may replace the `chain_admin` of a chain only when no active
+  `chain_admin` can act, and the action is audited with the platform admin as actor.
 - Platform admin is a Django staff flag, not a tenant role: it creates chains and the first
   `chain_admin` only, has no access to chain data, and the staff flag never bypasses tenant
   resolution.
@@ -70,6 +85,8 @@ P4 acceptance tests:
 - thresholds and stock changes leave an audit row (see decision 4);
 - a user cannot create, change or deactivate their own membership;
 - deactivating or demoting the last active `chain_admin` is rejected;
+- break-glass replaces a `chain_admin` only when no active `chain_admin` can act, is refused
+  otherwise, and writes an audit row with the platform admin as actor;
 - a staff user with no membership receives no tenant data, and adding the staff flag to a member does
   not widen that member's tenant scope;
 - a deactivated user cannot authenticate, and the audit rows that name the user survive;
@@ -81,19 +98,27 @@ FR-17 is assigned to a dedicated `audit` app. Audited actions at minimum: member
 create/change/deactivate, alternative approve/reject, threshold changes, and stock
 records/adjustments.
 
+Audit rows are append-only. No endpoint, admin action or management command updates or deletes them;
+the application database role has no `UPDATE` or `DELETE` privilege on the audit table (P4 implements
+this with the role split decided for RLS). Audit retention and personal data in audit diffs are
+governed by Q16 part 1, still open.
+
 P4 acceptance tests:
 - each listed action writes exactly one audit row with actor, action, object type and object id,
   timestamp, and the before/after difference;
 - a read action writes no audit row;
 - the audit row is written in the same transaction as the action it records, so a failed action
-  leaves no audit row and a successful one cannot silently omit it.
+  leaves no audit row and a successful one cannot silently omit it;
+- an update and a delete attempt are rejected at the API layer;
+- an update and a delete attempt are rejected at the database layer for the application role.
 
 ### 5. Django admin risk
 Risk noted: Django admin must not expose tenant data. P4 decides how — restricted registration, or
 admin disabled outside `DEBUG`.
 
 P4 acceptance tests:
-- a staff user who is not the platform admin role cannot list or open tenant objects in the admin;
+- no staff user, including the platform admin, can list or open tenant data in the admin; the only
+  admin-reachable objects are chains and the bootstrap of the first `chain_admin`;
 - the chosen option (restricted registration or disabled outside `DEBUG`) is asserted by a test, not
   only documented;
 - the admin path is covered by the cross-tenant leakage suite.
