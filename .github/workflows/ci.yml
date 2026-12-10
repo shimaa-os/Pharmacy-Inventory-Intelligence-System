@@ -129,6 +129,7 @@ jobs:
         run: npm run test:e2e
       - name: Keep the Playwright report and traces on failure
         if: failure()
+        # Traces can include the login POST and the session cookie. CI uses throwaway credentials only.
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
@@ -138,7 +139,7 @@ jobs:
           retention-days: 7
 
   # Acceptance criterion 9: the API image must provide Africa/Cairo (ADR-0012), and the Compose
-  # web image must build. The timezone check runs inside the built image, not on the runner.
+  # web image must build and serve. The timezone check runs inside the built image, not on the runner.
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -152,3 +153,19 @@ jobs:
           "from zoneinfo import ZoneInfo; ZoneInfo('Africa/Cairo'); print('Africa/Cairo is available')"
       - name: Build the web image
         run: docker build --tag pharmacy-web:ci ./frontend
+      - name: Compose configuration is valid
+        run: docker compose config --quiet
+      - name: The web image serves the login page
+        run: |
+          docker run -d --rm --name pharmacy-web-ci -p 127.0.0.1:33000:3000 pharmacy-web:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:33000/login >/dev/null; then
+              echo "GET /login -> 200"
+              docker stop pharmacy-web-ci
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs pharmacy-web-ci
+          docker stop pharmacy-web-ci
+          exit 1
