@@ -4,11 +4,12 @@ Prototype (synthetic data only) for pharmacy chains: stock-out risk detection, c
 estimates, and pharmacist-reviewed medication alternatives. See `docs/` for the (provisional) design.
 
 ## Stack
-Python 3.14 · Django 5.2 + Django REST Framework · PostgreSQL · (Next.js + TypeScript planned, P3)
+Python 3.14 · Django 5.2 + Django REST Framework · PostgreSQL · Next.js 16 + TypeScript (P3)
 
 ## Layout
 - `docs/` — discovery, architecture, database design, roadmap, open questions (all PROVISIONAL)
 - `backend/` — Django project (`apps/` modules are empty skeletons; `domain/` is framework-free)
+- `frontend/` — Next.js App Router UI (P3): login, branch list, product list and per-branch stock
 
 ## Local development
 The authoritative Python version is **3.14**, declared in `backend/.python-version` and used by CI (`setup-uv`) and the Dockerfile. `pyproject.toml` keeps the minimum `requires-python = ">=3.13"`.
@@ -65,26 +66,87 @@ uv run python manage.py generate_synthetic_data --profile demo --out ../syntheti
   branch at a time; the defect pass keeps per-row indices for the whole ledger, so memory grows with the number
   of rows. The figures are one measurement, not a limit, and the growth was not measured.
 
+### Frontend (P3)
+The UI is a Next.js App Router app in `frontend/` (Node 24 and npm; `package-lock.json` is committed).
+The browser talks only to the Next.js origin (`http://127.0.0.1:3000`); the route handler under
+`frontend/src/app/api/[...path]/` proxies `/api/*` to Django at `BACKEND_URL` (default
+`http://127.0.0.1:8000`). The session and CSRF cookies therefore stay first-party.
+
+```
+cd frontend
+npm ci
+npm run dev
+```
+
+The inventory pages need the API enabled and a development user linked to the same fixture chain.
+Start Django with `INVENTORY_DATA_DIR` and `INVENTORY_CHAIN_ID` set (see `backend/.env.example`),
+keep `DEV_USER_CHAIN_ID` equal to that chain, and create the user with a password that has no
+default and is never committed:
+```
+cd backend
+$env:DEV_USER_PASSWORD = "<your-development-password>"   # PowerShell; not stored in any file
+uv run python manage.py create_dev_user
+```
+`create_dev_user` refuses to run when `DEBUG` is false. For the demo, `FRESHNESS_MODE=demo` and
+`INVENTORY_DATASET=defective` select the stale and unknown examples explicitly; the default is the
+clean dataset (ADR-0013).
+
+Other frontend checks: `npm test` (Vitest unit tests), `npm run check:types`, `npm run build`, and
+`npm run check:api-types` (the committed `openapi.json` and generated types must match the backend).
+
+### Smoke test (P3 batch D)
+The Playwright smoke test uses the pinned defective fixture — profile `fixture`, seed `20260401`,
+demo time — and verifies login, the branch and product lists, the stock view with the fresh, stale
+and unknown badges, an empty search result and a retryable error state. Its precondition fails with
+the dataset path, profile and seed when the wrong fixture directory is used.
+
+Prerequisites (once per disposable database): migrate it, generate that exact fixture and create
+the development user. The test starts Django and Next.js itself; it never migrates, generates data
+or creates users.
+```
+cd backend
+uv run python manage.py migrate
+uv run python manage.py generate_synthetic_data --profile fixture --seed 20260401 --out ../synthetic_output/fixture
+$env:DEV_USER_PASSWORD = "<your-development-password>"
+uv run python manage.py create_dev_user
+
+cd ../frontend
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
+`DEV_USER_PASSWORD` must match the one used by `create_dev_user`; `DEV_USER_EMAIL` defaults to
+`dev@example.com`. CI runs the same flow in the `smoke` job with a throwaway PostgreSQL service.
+
 ### Docker (local development only)
-`docker compose up --build` starts a disposable PostgreSQL and the API (Django `runserver`, DEBUG on) on
-`127.0.0.1` only. The stack does **not** run migrations: until `migrate` is run, the database is empty and
-the app endpoints fail even though `/api/v1/health/` answers (it only checks that the database is
-reachable). Run migrations as an explicit, deliberate step against this disposable compose database only
+`docker compose up --build` starts a disposable PostgreSQL, the API (Django `runserver`, DEBUG on)
+and the web UI (Next.js production server) on `127.0.0.1` only: API on 8000, UI on 3000. The `web`
+container proxies `/api/*` to the `api` service at `http://api:8000`. The stack does **not** run
+migrations: until `migrate` is run, the database is empty and the app endpoints fail even though
+`/api/v1/health/` answers (it only checks that the database is reachable). Run migrations as an
+explicit, deliberate step against this disposable compose database only
 (`docker compose run --rm api uv run --frozen --no-dev python manage.py migrate`; the dependencies live in the image's `/app/.venv`, so a bare `python` would not find Django), never automatically and never against a shared database.
 
 `docker compose down` stops the stack and keeps the data; `docker compose down -v` also deletes the data volume.
+
+The API image must provide the `Africa/Cairo` timezone (ADR-0012). The `docker` CI job checks it
+inside the built image on every run; the same check locally:
+```
+docker build --tag pharmacy-api ./backend
+docker run --rm pharmacy-api uv run --frozen --no-dev python -c "from zoneinfo import ZoneInfo; ZoneInfo('Africa/Cairo'); print('ok')"
+```
 
 **Verification status (2026-11-18, one machine: Docker Desktop with WSL2 on Windows).** The image builds and
 runs as a non-root user; the database healthcheck turns healthy; the migrations apply to the compose database;
 `/api/v1/health/` returns 200; the data survives `docker compose down` (without `-v`); both ports answer on
 `127.0.0.1` and not on the machine's other addresses (tested from the same machine, not from another device).
-CI does not build the image or use compose, so none of this is re-checked automatically.
+CI does not use compose, but its `docker` job builds both images and checks `Africa/Cairo` on every run.
 
 ## Security notes
 - **`pharmacy_dev` is strictly a local-development / throwaway-CI credential** (used in
   `docker-compose.yml` and `.github/workflows/ci.yml` for disposable Postgres containers).
   It must **never** be used in staging or production, and no real data may ever be placed behind it.
-- **Compose publishes its ports on `127.0.0.1` only** (PostgreSQL 5432, API 8000), so the dev database and
+- **Compose publishes its ports on `127.0.0.1` only** (PostgreSQL 5432, API 8000, web 3000), so the dev database and
   the DEBUG API are not published on LAN/Wi-Fi interfaces. This does not isolate them from local
   processes and users on the host or from other containers on the compose network, and a local
   `docker-compose.override.yml` could add more published ports. Keep the binding as it is.
