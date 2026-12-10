@@ -1,0 +1,3 @@
+# Written and re-added by `next dev` (node_modules/next/dist/server/lib/generate-agent-files.js).
+# It is tool output, not source: ignoring it keeps the working tree clean after any local run.
+AGENTS.md
