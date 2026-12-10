@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "gen:types": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "check:types": "next typegen && tsc --noEmit",
     "check:api-types": "node scripts/check-api-types.mjs"
@@ -20,6 +21,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.14",
