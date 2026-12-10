@@ -211,22 +211,29 @@ a normalized email or use `email__iexact`.
 ## 4. `Membership` (specification only — code in P4)
 ```
 User ──1───*── Membership ──*───1── Chain
-                   └──*──0..1── Branch      (NULL branch = all branches of the chain)
+                   └──*──0..1── Branch      (NULL = chain-wide role; set = branch role)
 ```
 | Field | Definition |
 |---|---|
 | `user` | FK → `accounts.User`, `on_delete=CASCADE` |
 | `chain` | FK → `tenancy.Chain`, `on_delete=PROTECT` |
-| `branch` | FK → `tenancy.Branch`, null allowed |
-| `role` | `chain_admin` / `purchasing_manager` / `branch_manager` / `pharmacist` / `analyst` (PROVISIONAL, Q2) |
+| `branch` | FK → `tenancy.Branch`, null allowed; null required for `chain_admin`, `purchasing_manager` and `analyst`, set required for `branch_manager` and `pharmacist` |
+| `role` | `chain_admin` / `purchasing_manager` / `branch_manager` / `pharmacist` / `analyst` (decided: Q2, ADR-0007; matrix: ADR-0014) |
 | `is_active`, `created_at` | |
 
 Constraints (planned):
-1. Unique `(user, chain, branch)` with `nulls_distinct=False` (PostgreSQL 15+; local target is 17).
+1. Unique `(user, chain, branch, role)` with `nulls_distinct=False` (PostgreSQL 15+; local target is 17). One
+   user may therefore hold several roles in the same branch, for example `branch_manager` and `pharmacist`.
 2. `branch.chain_id == chain_id`. Django has no composite FK → enforced in the service layer + tests, and
    optionally by a DB trigger / composite FK in SQL later.
-3. **MVP rule (Q3):** at most one *active* chain per user — service-level validation + test. Can be relaxed
+3. Branch scope per role (ADR-0014): `branch_manager` and `pharmacist` need a non-null `branch`;
+   `chain_admin`, `purchasing_manager` and `analyst` need a null `branch`.
+4. **MVP rule (Q3):** at most one *active* chain per user — service-level validation + test. Can be relaxed
    later without a schema change.
+5. Nobody may create, change or deactivate their own memberships (ADR-0014).
+6. The last active `chain_admin` of a chain cannot be deactivated or demoted (ADR-0014).
+
+Users are deactivated, never deleted, so the audit trail keeps its actor references (ADR-0014).
 
 ## 5. Tenant resolution (planned, P4)
 The tenant is derived **server-side** from the authenticated user's active `Membership`; never from request

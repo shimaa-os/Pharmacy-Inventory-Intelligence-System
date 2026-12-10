@@ -1,6 +1,6 @@
 # ARCHITECTURE_PROPOSAL — Pharmacy Inventory Intelligence System
 
-Status: APPROVED as the P1 baseline design (P1 sign-off by the owner, 2026-11-20). Items marked proposal, assumption or OPEN, and table and field names, stay proposals until decided (P4 decides the schema); open questions stay recorded in OPEN_QUESTIONS.md. The permission matrix of PROJECT_DISCOVERY.md section 3 stays an assumption until P4, and FR-17 stays unassigned until P4 (section 12).
+Status: APPROVED as the P1 baseline design (P1 sign-off by the owner, 2026-11-20). Items marked proposal, assumption or OPEN, and table and field names, stay proposals until decided (P4 decides the schema); open questions stay recorded in OPEN_QUESTIONS.md. The permission matrix of PROJECT_DISCOVERY.md section 3 was decided on 2026-12-10 in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md), and FR-17 is assigned to a dedicated `audit` app (section 12).
 
 Stack (as given, not compared): **Python + Django REST Framework**, **PostgreSQL** (Supabase considered), **Next.js + TypeScript**.
 
@@ -71,6 +71,7 @@ Background jobs (recomputing forecasts) start as a management command / schedule
 |---|---|---|
 | `tenancy` | Chain, Branch, tenant context, scoped managers | — |
 | `accounts` | User, Role/Membership, auth, permissions | tenancy |
+| `audit` | Append-only audit log (FR-17): actor, action, object, diff; same-transaction writes | accounts, tenancy |
 | `catalog` | Product, ActiveIngredient, Supplier | tenancy |
 | `inventory` | Snapshot, Transaction ledger, freshness | catalog, tenancy |
 | `forecasting` | Consumption, coverage, reorder suggestion | inventory (via interface) |
@@ -123,7 +124,7 @@ Alternatives considered (not recommended for MVP): schema-per-tenant (migration/
   **Interim policy (audit F3):** DRF uses `SessionAuthentication` only (Basic authentication is not enabled), the browsable API renders only when `DEBUG` is true, and the public health endpoint disables authentication. It is consistent with the accepted D3 (session cookie).
 - **Supabase:** used as **managed PostgreSQL only**, not as the auth provider, to keep one source of truth for users/roles and avoid duplicating RBAC between Supabase Auth/RLS and Django **[DECISION D4, accepted 2026-11-19, ADR-0008]**. (Using Supabase Auth + RLS as the primary mechanism is possible, but it moves authorization into SQL policies and splits logic across two systems.)
 - **RBAC:** `Membership(user, chain, branch?, role)`. DRF permission classes check role + scope on every view; object-level checks confirm the object's `chain_id` matches the user's.
-- Roles: the five tenant roles are decided (Q2, ADR-0007), and only the Pharmacist approves or rejects alternatives. The permission matrix in PROJECT_DISCOVERY.md §3 is still an assumption, to confirm before P4.
+- Roles: the five tenant roles are decided (Q2, ADR-0007), and only the Pharmacist approves or rejects alternatives. The permission matrix is decided in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md) (2026-12-10), replacing the assumption of PROJECT_DISCOVERY.md §3. `Membership` is unique on `(user, chain, branch, role)` with `nulls_distinct=False`, so one user may hold several roles in the same branch; `branch_manager` and `pharmacist` need a non-null branch, while `chain_admin`, `purchasing_manager` and `analyst` need a null branch. Nobody may create, change or deactivate their own memberships, and the last active `chain_admin` of a chain cannot be deactivated or demoted. Users are deactivated, never deleted. Platform admin is a staff flag that never bypasses tenant resolution.
 - Defaults: deny by default, password hashing via Django defaults, rate limiting on login, secrets from environment.
 
 ---
@@ -189,4 +190,4 @@ produces files, not tables (ADR-0011); P4 loads them.
 | FR-14 | Alerts with acknowledgement | `alerts` | `alert` | — | P7 |
 | FR-15 | Role-based access control | `accounts` | `user`, `membership` | — | P4 |
 | FR-16 | Synthetic data generator with defects | `datagen` | none in P2 (CSV output, ADR-0011); loaded in P4 | — | P2 |
-| FR-17 | Audit trail of approvals and key changes | **not assigned yet** (to decide in P4) | `audit_log` | — | P4, P6 |
+| FR-17 | Audit trail of approvals and key changes | `audit` | `audit_log` | — | P4, P6 |

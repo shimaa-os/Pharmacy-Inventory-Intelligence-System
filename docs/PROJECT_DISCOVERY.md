@@ -46,18 +46,18 @@ Approved by the owner as the scope baseline at the P0 sign-off (2026-11-20). The
 
 ---
 
-## 3. User Roles & Permissions [roles DECIDED: Q2, ADR-0007 · permission matrix: ASSUMPTION]
+## 3. User Roles & Permissions [roles DECIDED: Q2, ADR-0007 · permission matrix DECIDED: ADR-0014]
 
-| Role | Scope | Can do |
+| Role | Scope | Permissions |
 |---|---|---|
-| Platform Admin | Whole system (dev/ops only) | Manage chains, no routine access to chain data |
-| Chain Admin | One chain | Manage branches/users, view all branches, configure thresholds |
-| Inventory / Purchasing Manager | One chain | View all branches' stock, forecasts, replenishment suggestions |
-| Branch Manager | One branch | View/record stock for own branch, see own alerts |
-| Pharmacist | One branch (or several) | View stock, **review/approve/reject alternative suggestions** |
-| Read-only Analyst | One chain | View dashboards only |
+| Platform Admin | Whole system (dev/ops only), as a Django staff flag | Creates chains and the first `chain_admin` only; no access to chain data; the staff flag never bypasses tenant resolution |
+| Chain Admin | One chain, all branches | View stock/forecasts and replenishment suggestions; configure thresholds (audited); manage branches; manage users and memberships; view the audit log and other users' emails |
+| Purchasing Manager | One chain, all branches | View stock/forecasts; view and act on replenishment suggestions; configure thresholds (audited) |
+| Branch Manager | One branch (several branches means several memberships) | View stock/forecasts and replenishment suggestions for own branch; record/adjust stock for own branch |
+| Pharmacist | One branch (several branches means several memberships) | View stock/forecasts for own branch; record/adjust stock for own branch; approve/reject alternatives for own branch |
+| Read-only Analyst | One chain, all branches | View stock/forecasts and replenishment suggestions |
 
-Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **decided by owner 2026-11-17: option (c)**; see `docs/design/ACCOUNTS_USER.md`). A user belongs to **one chain** (Q3, decided 2026-11-19, ADR-0007). Chain isolation (NFR-01) applies regardless: a chain-level role must never see another chain's data. Only the Pharmacist role approves or rejects alternatives (Q2, ADR-0007). The "Can do" column above is still an assumption (owner, 2026-11-20: it stays an assumption until P4).
+Rules: a user's link to a chain/branch exists only through `Membership` (Q17 **decided by owner 2026-11-17: option (c)**; see `docs/design/ACCOUNTS_USER.md`). A user belongs to **one chain** (Q3, decided 2026-11-19, ADR-0007). `Membership` is unique on `(user, chain, branch, role)` with `nulls_distinct=False`, so one user may hold several roles in the same branch; `branch_manager` and `pharmacist` memberships require a non-null branch, while `chain_admin`, `purchasing_manager` and `analyst` memberships require a null branch. Chain isolation (NFR-01) applies regardless: a chain-level role must never see another chain's data. Only the Pharmacist role approves or rejects alternatives (Q2, ADR-0007). Nobody may create, change or deactivate their own memberships, and the last active `chain_admin` of a chain cannot be deactivated or demoted. Users are deactivated, never deleted, to keep the audit trail intact. FR-17 is assigned to a dedicated `audit` app; audited actions at minimum are membership create/change/deactivate, alternative approve/reject, threshold changes and stock records/adjustments. Platform admin is a Django staff flag, not a tenant role, and it never bypasses tenant resolution. Django admin must not expose tenant data; P4 decides how (restricted registration or disabled outside `DEBUG`). The permission matrix and these rules are decided in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md).
 
 ---
 

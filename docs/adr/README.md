@@ -22,3 +22,4 @@ The Status section names the date and the source of the approval.
 | [0011](0011-p2-synthetic-data-design-decisions.md) | P2 synthetic data design: returns, stock simulation, assortment, time | Accepted |
 | [0012](0012-p2-implementation-decisions.md) | P2 implementation decisions (batches B to D, closing review) | Accepted |
 | [0013](0013-p3-freshness-policy-and-data-source.md) | P3 freshness policy (Q22), fixture data source, evaluation time and development login | Accepted |
+| [0014](0014-permission-matrix-and-membership-rules.md) | Permission matrix and membership rules; FR-17 assigned to a dedicated `audit` app | Accepted |

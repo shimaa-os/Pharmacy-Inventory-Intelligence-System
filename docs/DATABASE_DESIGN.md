@@ -44,8 +44,9 @@ Constraint: `UNIQUE(chain_id, code)`.
 
 ### user / membership
 - `user`: id (bigint), email (system-wide case-insensitive unique via `Lower(email)`; `CHECK` non-empty, lower-case and printable-ASCII-only — prototype policy, see `docs/design/ACCOUNTS_USER.md`), full_name, password hash, is_active, is_staff, date_joined. **No tenant fields** (Q17 decided: option (c); see `docs/design/ACCOUNTS_USER.md`).
-- `membership`: id, user_id, chain_id, branch_id (nullable = all branches), role (`chain_admin|purchasing_manager|branch_manager|pharmacist|analyst`).
-Role set decided (Q2, ADR-0007). Platform admin is a Django staff flag, not a tenant role.
+- `membership`: id, user_id, chain_id, branch_id, role (`chain_admin|purchasing_manager|branch_manager|pharmacist|analyst`), is_active, created_at.
+  `UNIQUE(user_id, chain_id, branch_id, role)` with `nulls_distinct=False`, so one user may hold several roles in the same branch (for example `branch_manager` and `pharmacist`). `branch_id` is **null** for `chain_admin`, `purchasing_manager` and `analyst` (chain-wide), and **non-null** for `branch_manager` and `pharmacist` (ADR-0014). One active chain per user is a service-level MVP rule (Q3, ADR-0007). Nobody may create, change or deactivate their own memberships, and the last active `chain_admin` of a chain cannot be deactivated or demoted (ADR-0014).
+Role set decided (Q2, ADR-0007); membership shape and permission matrix decided in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md). Platform admin is a Django staff flag, not a tenant role, and never bypasses tenant resolution. Users are deactivated, never deleted, so the audit trail keeps its actor references.
 
 ### active_ingredient
 | Field | Notes |
@@ -201,7 +202,8 @@ Constraint: `source ≠ candidate`; only users with pharmacist permission can ch
 | created_at, acknowledged_by/at, resolved_at | |
 
 ### audit_log (minimal)
-`id, chain_id, actor_id, action, object_type, object_id, at, diff (jsonb)` — at least for suggestion reviews and role changes.
+`id, chain_id, actor_id, action, object_type, object_id, at, diff (jsonb)`.
+FR-17 is assigned to a dedicated `audit` app (ADR-0014). Audited actions at minimum: membership create/change/deactivate, alternative approve/reject, threshold changes, and stock records/adjustments. The audit row is written in the same transaction as the action it records, so a failed action leaves no audit row. The Django admin must not expose tenant data; P4 decides how (restricted registration or disabled outside `DEBUG`) and covers the admin path in the cross-tenant leakage suite.
 
 ### Future (not created now): batch
 `batch(id, chain_id, product_id, lot_no, expiry_date, …)`; `inventory_transaction.batch_id` and a `batch_stock` table. Reserving the nullable column now avoids a painful migration; no other batch logic is built.
