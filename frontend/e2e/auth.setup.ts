@@ -9,7 +9,11 @@ import { strings } from "../src/lib/strings";
  * dataset directory is reported as such, not as a freshness problem (plan section 4.3).
  */
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const MANIFEST = path.join(REPO_ROOT, "synthetic_output", "fixture", "manifest.json");
+const FIXTURE_DIR = path.resolve(
+  REPO_ROOT,
+  process.env.INVENTORY_DATA_DIR ?? path.join("synthetic_output", "fixture"),
+);
+const MANIFEST = path.join(FIXTURE_DIR, "manifest.json");
 const STATE = path.join(__dirname, ".auth", "state.json");
 
 function credentials(): { email: string; password: string } {

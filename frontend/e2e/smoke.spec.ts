@@ -4,7 +4,8 @@ import { strings } from "../src/lib/strings";
 
 /**
  * Acceptance criterion 7 (plan section 9): login (in auth.setup.ts), the branch and product lists,
- * the stock view with the fresh, stale and unknown badges, an empty state and an error state.
+ * the stock view with the fresh, stale and unknown badges, an empty search result and an error
+ * state. "Empty result" is the no-match search state; the pinned fixture itself is not empty.
  *
  * The fixture is pinned: profile fixture, seed 20260401, defective dataset, demo time. On that data
  * branch-01-01 has all three freshness states and the first product is "Dokeri".
@@ -43,7 +44,10 @@ test("shows fresh, stale and unknown stock from the defective fixture", async ({
   await expect(page.getByRole("heading", { name: strings.stock.title })).toBeVisible();
 
   for (const label of [strings.freshness.fresh, strings.freshness.stale, strings.freshness.unknown]) {
-    await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByText(label, { exact: true }).first(),
+      `no ${label} badge on branch-01-01 with the pinned fixture (profile fixture, seed 20260401)`,
+    ).toBeVisible();
   }
 });
 

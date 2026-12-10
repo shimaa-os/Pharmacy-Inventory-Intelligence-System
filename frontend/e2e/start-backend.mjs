@@ -13,6 +13,10 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
 const BACKEND_DIR = path.join(REPO_ROOT, "backend");
+const FIXTURE_DIR = path.resolve(
+  REPO_ROOT,
+  process.env.INVENTORY_DATA_DIR ?? path.join("synthetic_output", "fixture"),
+);
 
 const python =
   process.env.SMOKE_PYTHON ??
@@ -33,12 +37,16 @@ const child = spawn(python, ["manage.py", "runserver", "127.0.0.1:8000", "--nore
     ...process.env,
     DJANGO_DEBUG: "true",
     PYTHONUNBUFFERED: "1",
-    // The demo settings are explicit and pinned; nothing falls back silently (ADR-0013).
-    INVENTORY_DATA_DIR: path.join(REPO_ROOT, "synthetic_output", "fixture"),
+    // The demo settings are explicit and pinned; nothing falls back silently (ADR-0013). These
+    // values also override a developer's backend/.env, which Django reads on start-up.
+    INVENTORY_DATA_DIR: FIXTURE_DIR,
     INVENTORY_CHAIN_ID: "chain-01",
     DEV_USER_CHAIN_ID: "chain-01",
     FRESHNESS_MODE: "demo",
     INVENTORY_DATASET: "defective",
+    FRESHNESS_MAX_AGE_HOURS: "24",
+    FRESHNESS_DEMO_EVALUATION_TIME: "2026-04-30T21:00:00Z",
+    INVENTORY_FIXTURE_REFERENCE_TIME: "2026-05-05T21:00:00Z",
   },
 });
 
