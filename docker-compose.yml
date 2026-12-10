@@ -24,8 +24,19 @@ services:
     environment:
       DJANGO_SECRET_KEY: dev-only-compose-key
       DJANGO_DEBUG: "true"
-      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+      # `api` is the Host the web container sends when it proxies /api/* on the compose network.
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,api"
       DATABASE_URL: postgres://pharmacy:pharmacy_dev@db:5432/pharmacy
+      # The inventory views are disabled until a dataset is mounted. To enable them, generate
+      # ../synthetic_output/fixture (see README), uncomment these five variables and the volume
+      # below, then create the development user (README).
+      # INVENTORY_DATA_DIR: /data/fixture
+      # INVENTORY_CHAIN_ID: chain-01
+      # DEV_USER_CHAIN_ID: chain-01
+      # FRESHNESS_MODE: demo
+      # INVENTORY_DATASET: defective
+    # volumes:
+    #   - ./synthetic_output/fixture:/data/fixture:ro
     ports:
       # Loopback only (audit F7): DEBUG is on and the secret key is a dev value.
       - "127.0.0.1:8000:8000"
