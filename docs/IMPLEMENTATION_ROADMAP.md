@@ -10,7 +10,7 @@ Note on ordering: the brief places the UI prototype (P3) before DB/multi-tenancy
 - A deferral is not a resolution. The question stays OPEN and visible. A deferral is not an approval of any future design or implementation, and it adds no default value or business rule.
 - A part of a phase that depends on a deferred question is not implemented before the question is decided.
 - If an open question becomes blocking during a phase, the affected part stops and the owner's decision is requested.
-- A question can be deferred safely only after its dependencies on the phases have been checked. Q16's dependency analysis was done on 2026-11-20 (OPEN_QUESTIONS.md): it is deferred in three parts to P4, P6 and P9, and P2 does not depend on it as long as its data stays fully synthetic, which is a gate for P2.
+- A question can be deferred safely only after its dependencies on the phases have been checked. Q16's dependency analysis was done on 2026-11-20 (OPEN_QUESTIONS.md): it was deferred in three parts to P4, P6 and P9, and P2 does not depend on it as long as its data stays fully synthetic, which is a gate for P2. Part 1 was decided on 2026-12-10 ([ADR-0015](adr/0015-data-protection-audit-and-logging.md)); parts 2 and 3 stay deferred.
 - **P2 signed off by the owner on 2026-11-20.** It was implemented in pull requests #18 to #22; see `docs/design/P2_IMPLEMENTATION_PLAN.md` section 11 and ADR-0012.
 
 ---
