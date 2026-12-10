@@ -53,6 +53,10 @@ describe("the login form", () => {
     expect(input(strings.login.passwordLabel).disabled).toBe(false);
     expect(button(strings.login.submit).disabled).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
+
+    const form = document.querySelector("form");
+    expect(form?.method).toBe("post");
+    expect(form?.getAttribute("data-hydrated")).toBe("true");
   });
 
   it("pending: disables the form and says it is signing in", async () => {

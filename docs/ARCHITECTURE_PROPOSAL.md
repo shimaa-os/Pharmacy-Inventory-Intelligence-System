@@ -147,7 +147,7 @@ Current practice: database-free unit tests by default; PostgreSQL constraint tes
 
 ## 10. Deployment (prototype)
 
-Docker Compose (local development only): `db` (PostgreSQL) and `api` (Django), verified on 2026-11-18 (README); `web` (Next.js) is added in P3. CI does not use compose: it runs a disposable `postgres:17` service. Supabase swap = change the DB connection string (D4).
+Docker Compose (local development only): `db` (PostgreSQL), `api` (Django) and `web` (Next.js); `web` proxies `/api/*` to `api` inside the compose network. CI does not use compose: it runs a disposable `postgres:17` service, and its `docker` job builds both images. Supabase swap = change the DB connection string (D4).
 
 ---
 

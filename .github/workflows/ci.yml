@@ -66,3 +66,106 @@ jobs:
       - name: Generated API types match openapi.json
         run: npm run check:api-types
       - run: npm run build
+
+  # The P3 smoke test (plan batch D, acceptance criteria 7 and 9). It needs a disposable
+  # PostgreSQL, the pinned defective fixture and the development user; all are created here.
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: pharmacy
+          POSTGRES_PASSWORD: pharmacy_dev
+          POSTGRES_DB: pharmacy
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pharmacy" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DJANGO_SECRET_KEY: ci-only-key
+      DJANGO_DEBUG: "true"
+      DATABASE_URL: postgres://pharmacy:pharmacy_dev@localhost:5432/pharmacy
+      # A throwaway CI-only credential for the development user; never used outside this job.
+      DEV_USER_PASSWORD: ci-smoke-password-2026
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Migrate the disposable database
+        working-directory: backend
+        run: uv run python manage.py migrate
+      - name: Generate the pinned fixture (profile fixture, seed 20260401)
+        working-directory: backend
+        run: >-
+          uv run python manage.py generate_synthetic_data
+          --profile fixture --seed 20260401 --out ../synthetic_output/fixture
+      - name: Create the development user
+        working-directory: backend
+        run: uv run python manage.py create_dev_user
+      - name: Install frontend dependencies and Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Playwright smoke test
+        working-directory: frontend
+        env:
+          INVENTORY_DATA_DIR: ${{ github.workspace }}/synthetic_output/fixture
+          INVENTORY_CHAIN_ID: chain-01
+          DEV_USER_CHAIN_ID: chain-01
+          FRESHNESS_MODE: demo
+          INVENTORY_DATASET: defective
+          BACKEND_URL: http://127.0.0.1:8000
+        run: npm run test:e2e
+      - name: Keep the Playwright report and traces on failure
+        if: failure()
+        # Traces can include the login POST and the session cookie. CI uses throwaway credentials only.
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+
+  # Acceptance criterion 9: the API image must provide Africa/Cairo (ADR-0012), and the Compose
+  # web image must build and serve. The timezone check runs inside the built image, not on the runner.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the API image
+        run: docker build --tag pharmacy-api:ci ./backend
+      - name: Africa/Cairo is available in the API image
+        run: >-
+          docker run --rm pharmacy-api:ci
+          uv run --frozen --no-dev python -c
+          "from zoneinfo import ZoneInfo; ZoneInfo('Africa/Cairo'); print('Africa/Cairo is available')"
+      - name: Build the web image
+        run: docker build --tag pharmacy-web:ci ./frontend
+      - name: Compose configuration is valid
+        run: docker compose config --quiet
+      - name: The web image serves the login page
+        run: |
+          docker run -d --rm --name pharmacy-web-ci -p 127.0.0.1:33000:3000 pharmacy-web:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:33000/login >/dev/null; then
+              echo "GET /login -> 200"
+              docker stop pharmacy-web-ci
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs pharmacy-web-ci
+          docker stop pharmacy-web-ci
+          exit 1

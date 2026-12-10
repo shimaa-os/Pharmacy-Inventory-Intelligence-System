@@ -35,8 +35,12 @@ export default function LoginPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    // The smoke test waits for this flag instead of racing React hydration. Without hydration the
+    // form must never fall back to a GET: that would put the password in the URL and history.
+    setHydrated(true);
     // A redirect from the protected page carries the reason in the query string; the login page
     // is the only reader, so no server component and no Suspense boundary is needed.
     const reason = new URLSearchParams(window.location.search).get("reason");
@@ -86,7 +90,7 @@ export default function LoginPage() {
         </p>
       ) : null}
 
-      <form onSubmit={onSubmit} noValidate>
+      <form method="post" data-hydrated={hydrated ? "true" : "false"} onSubmit={onSubmit} noValidate>
         <div className={styles.field}>
           <label htmlFor="email">{strings.login.emailLabel}</label>
           <input

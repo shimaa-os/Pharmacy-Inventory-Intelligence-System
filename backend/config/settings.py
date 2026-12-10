@@ -109,8 +109,12 @@ SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = not DEBUG
 
 # The same-origin proxy forwards the browser's Origin. Django's CSRF check compares it with Host:
-# without these trusted origins, a login through the proxy would fail even with a valid token.
-CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=["http://localhost:3000"])
+# without these trusted origins, a login through the proxy would fail even with a valid token. Both
+# loopback spellings are trusted because both are usable in development (and in Compose).
+CSRF_TRUSTED_ORIGINS = env.list(
+    "DJANGO_CSRF_TRUSTED_ORIGINS",
+    default=["http://localhost:3000", "http://127.0.0.1:3000"],
+)
 # A CSRF failure on an auth view must be JSON, not Django's HTML page (config.api_errors).
 CSRF_FAILURE_VIEW = "config.api_errors.csrf_failure"
 
