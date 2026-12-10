@@ -33,5 +33,16 @@ services:
       db:
         condition: service_healthy
 
+  web:
+    build: ./frontend
+    environment:
+      # The Next.js route handler proxies /api/* inside the compose network (P3 batch D).
+      BACKEND_URL: http://api:8000
+    ports:
+      # Loopback only, like the API (audit F7).
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
