@@ -15,6 +15,8 @@ from apps.inventory.api.views import BranchListView, ProductListView, SnapshotLi
 
 from .helpers import make_runtime, standard_snapshots, write_dataset
 
+pytestmark = pytest.mark.django_db
+
 BRANCHES = "/api/v1/branches/"
 PRODUCTS = "/api/v1/products/"
 SNAPSHOTS = "/api/v1/inventory/snapshots/"

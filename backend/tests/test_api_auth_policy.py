@@ -7,8 +7,9 @@ Policy under test:
 * The browsable API renders only when DJANGO_DEBUG is true; JSON only otherwise.
 * The public health endpoint disables authentication entirely.
 
-Most tests are database-free: they run the real middleware stack and DRF's real
-``SessionAuthentication`` with a session cookie, and replace only the user lookup. One extra test
+Most tests' data paths are database-free: they run the real middleware stack and DRF's real
+``SessionAuthentication`` with a session cookie, and replace only the user lookup. The request
+transaction itself needs the test database, so the module is marked ``django_db``. One extra test
 uses a real user row and ``force_login`` and runs only when the PostgreSQL tests are enabled.
 """
 
@@ -33,6 +34,10 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import User
 from config.health import health
+
+# TenantContextMiddleware opens a request transaction, so every request test needs the test DB even
+# when its data path is database-free (the user lookup is still replaced in most tests).
+pytestmark = pytest.mark.django_db
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 SESSION_AUTH = "apps.accounts.authentication.AbsoluteSessionAuthentication"

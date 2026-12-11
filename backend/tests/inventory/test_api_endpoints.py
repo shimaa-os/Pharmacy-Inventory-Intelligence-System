@@ -1,7 +1,8 @@
 """The three read-only endpoints: contents, scope, ordering, pagination and authentication.
 
-Database-free: the user is never saved and the runtime is put in place explicitly (not through the
-environment), so the endpoints are really exercised in CI (ADR-0013 owner decision 4).
+Database-backed only for the request transaction: the user is never saved and the runtime is put in
+place explicitly (not through the environment), so the endpoints' data path is still exercised in CI
+(ADR-0013 owner decision 4). ``TenantContextMiddleware`` still opens a transaction per request.
 """
 
 from urllib.parse import urlsplit
@@ -13,6 +14,8 @@ from apps.inventory.api.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from apps.inventory.config import InventoryConfig
 
 from .helpers import make_runtime, snapshot, standard_snapshots, write_csv, write_dataset
+
+pytestmark = pytest.mark.django_db
 
 BRANCHES = "/api/v1/branches/"
 PRODUCTS = "/api/v1/products/"

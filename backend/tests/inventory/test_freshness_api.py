@@ -8,6 +8,8 @@ import pytest
 
 from .helpers import make_runtime, standard_snapshots, write_dataset
 
+pytestmark = pytest.mark.django_db
+
 SNAPSHOTS = "/api/v1/inventory/snapshots/"
 ISSUES = {"missing_as_of", "invalid_as_of", "future_as_of"}
 

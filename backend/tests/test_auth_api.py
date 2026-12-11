@@ -23,6 +23,8 @@ from rest_framework.test import APIClient
 from apps.accounts.api.throttling import client_ip_key
 from apps.accounts.authentication import SESSION_LOGIN_AT
 
+pytestmark = pytest.mark.django_db
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PASSWORD = "correct-horse-battery-9"
 User = get_user_model()

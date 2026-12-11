@@ -28,6 +28,8 @@ from apps.inventory.runtime import build_runtime
 
 from .helpers import make_config
 
+pytestmark = pytest.mark.django_db
+
 PINNED_PROFILE = "fixture"
 PINNED_SEED = 20260401
 STATES = ("fresh", "stale", "unknown")

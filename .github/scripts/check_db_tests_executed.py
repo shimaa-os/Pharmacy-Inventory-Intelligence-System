@@ -8,10 +8,11 @@ The required list is **phase-aware**: every completed batch appends its executed
 ``PHASES``. ``required_tests()`` requires the union of all completed phases, so a later batch cannot
 silently drop an earlier batch's evidence. A rename or deletion must update the phase entry.
 
-Scope: testcases in the required test modules (accounts plus the P4 Batch 0 modules), and any test in
-those modules skipped for the database-gate reason (always an error). It never inspects unrelated
-tests, and it does not replace pytest's own pass/fail result (this step only runs after the pytest
-step succeeded, so real failures still fail the job at the pytest step).
+Scope: testcases in the required test modules (accounts plus the P4 Batch 0 modules). Executed
+evidence is checked for the required functions and the accounts ``test_db_*`` convention; any test
+in those modules skipped for the database-gate reason is always an error. It never inspects
+unrelated tests, and it does not replace pytest's own pass/fail result (this step only runs after
+the pytest step succeeded, so real failures still fail the job at the pytest step).
 
 Usage: python check_db_tests_executed.py <junit.xml>
 """
@@ -23,6 +24,8 @@ from collections import defaultdict
 # Part of the skip reason of the ``db_constraints`` marker in tests/test_accounts_user.py and the
 # ``requires_db`` marker in the P4 tests. tests/test_ci_checker.py asserts that it still matches.
 GATE_SKIP_MARKER = "ISOLATED PostgreSQL"
+DB_PREFIX = "test_db_"
+ACCOUNTS_MODULE = "test_accounts_user"
 
 PHASES = {
     "accounts": {
@@ -88,14 +91,24 @@ def skipped_for_db_gate(case):
     )
 
 
+def is_checked_case(case):
+    """Required by name, or the accounts module's historical ``test_db_*`` naming convention."""
+    function = (case.get("name") or "").split("[", 1)[0]
+    if function in REQUIRED:
+        return True
+    classname = case.get("classname") or ""
+    return ACCOUNTS_MODULE in classname and function.startswith(DB_PREFIX)
+
+
 def main(path):
     cases = [
         case
         for case in ET.parse(path).getroot().iter("testcase")
         if any(module in (case.get("classname") or "") for module in MODULES)
     ]
+    checked = [case for case in cases if is_checked_case(case)]
     by_function = defaultdict(lambda: defaultdict(int))
-    for case in cases:
+    for case in checked:
         function = (case.get("name") or "").split("[", 1)[0]
         by_function[function][outcome(case)] += 1
 
@@ -127,7 +140,7 @@ def main(path):
 
     executed = sum(c["passed"] for c in by_function.values())
     print(
-        f"Database-gated tests in report: {len(cases)}; executed and passed: {executed} "
+        f"Database-gated tests in report: {len(checked)}; executed and passed: {executed} "
         f"(phases: {', '.join(sorted(PHASES))})"
     )
     for function, counts in sorted(by_function.items()):
