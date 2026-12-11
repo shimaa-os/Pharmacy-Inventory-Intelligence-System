@@ -113,6 +113,14 @@ are applied by an idempotent `grant_app_privileges` command after migrations; a 
 `information_schema.role_table_grants` with the declared allow-list, so a new tenant table without a
 grant fails the suite. `ALTER DEFAULT PRIVILEGES` is not used to grant future tables silently.
 
+**Test database bootstrap (approved 2026-12-11).** Neither role has `CREATEDB`, while pytest-django
+creates and migrates its test database through the `default` alias. `backend/scripts/test_db.py`
+therefore uses the `DATABASE_BOOTSTRAP_URL` superuser (the Compose/CI `pharmacy` role; never the API)
+only to create `test_<name>` owned by `pharmacy_owner`. It then runs migrations and
+`grant_app_privileges` through the `admin` alias, and pytest runs with `--reuse-db` and
+`TEST["MIGRATE"] = False`. The roles keep their exact `NOCREATEDB` attributes, and the bootstrap
+superuser never serves a request.
+
 **Acceptance tests (batch 0):**
 - `test_app_role_is_not_table_owner_and_cannot_bypass_rls` - asserts the connected role, that it owns
   no table, `rolsuper = false`, `rolbypassrls = false`, and that every tenant table has

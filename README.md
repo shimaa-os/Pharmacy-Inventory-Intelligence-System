@@ -17,22 +17,46 @@ The authoritative Python version is **3.14**, declared in `backend/.python-versi
 cd backend
 Copy-Item .env.example .env   # PowerShell; then edit. .env is git-ignored and must never be committed
 uv sync
+uv run python scripts/provision_roles.py   # idempotent; needs the bootstrap superuser
+uv run python scripts/test_db.py           # creates and migrates the disposable test_ database
 uv run pytest
 ```
 Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at a production database.
 The `.env` values are placeholders: fill them with throwaway local values. Compose, CI and both
 `.env.example` files contain no usable credential.
 
+### Database roles and the disposable test database
+P4 uses two least-privilege login roles (ADR-0016 c): `pharmacy_owner` runs migrations, the seed
+loader and audited platform commands; `pharmacy_app` is the only role the API uses. Neither has
+`CREATEDB`, `CREATEROLE`, superuser or `BYPASSRLS`. The `pharmacy` bootstrap superuser creates the
+roles and the disposable `test_<name>` database; it never serves a request.
+
+`backend/.env` must contain:
+- `DJANGO_SECRET_KEY` — a throwaway local value.
+- `DATABASE_URL` — the `pharmacy_app` URL (API).
+- `DATABASE_ADMIN_URL` — the `pharmacy_owner` URL (migrations, loader, platform commands).
+- `DATABASE_BOOTSTRAP_URL` — the `pharmacy` superuser URL (role/test-database bootstrap only).
+- optionally `TEST_DATABASE_NAME` (default `test_<DATABASE_URL database>`).
+
+Start PostgreSQL with `docker compose up -d db` from the repository root (Compose reads the root
+`.env`); the Compose `provision` service also runs the role script once. `scripts/test_db.py` creates
+the test database owned by `pharmacy_owner`, migrates it through the `admin` alias and applies the
+app grants. pytest then reuses it (`addopts` includes `--reuse-db`; `TEST["MIGRATE"]` is false).
+Re-run `scripts/test_db.py` after adding migrations.
+
 ### Which tests need PostgreSQL
 - Most tests are database-free and run anywhere.
 - `tests/test_health.py::test_health_ok_and_public` needs a reachable PostgreSQL (it calls `/api/v1/health/`).
 - The `test_db_*` tests in `tests/test_accounts_user.py` check the database-level email rules (constraints,
   unique index) on a real PostgreSQL. They are **skipped unless `RUN_DB_CONSTRAINT_TESTS=1`**, so a plain run
-  never touches a database by accident. Set the variable only when `DATABASE_URL` points to a disposable
-  database: pytest-django creates and drops a `test_` database next to it.
-- CI sets the variable against a throwaway PostgreSQL service, then runs
+  never touches a database by accident. Set the variable only when the URLs point to a disposable
+  database prepared by `scripts/test_db.py`; pytest reuses the `test_` database and never creates or
+  migrates it as the app role.
+- CI sets the variable against a throwaway PostgreSQL service, runs `scripts/test_db.py`, then runs
   `.github/scripts/check_db_tests_executed.py` on the JUnit report. That script fails the job if a required
-  `test_db_*` test is missing, skipped or failed, so a skipped database test cannot make CI pass silently.
+  P4 or `test_db_*` test is missing, skipped or failed, so a skipped database test cannot make CI pass silently.
+- The Q19 guard refuses a test database that does not start with `test_`, refuses `--reuse-db` for such a
+  name, and in development refuses a non-loopback host.
 
 ### Synthetic data generator (development tooling only)
 `backend/apps/datagen/generator/` generates fully synthetic data (no real patient, pharmacy, supplier or drug
