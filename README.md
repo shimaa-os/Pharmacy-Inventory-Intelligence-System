@@ -15,11 +15,13 @@ Python 3.14 · Django 5.2 + Django REST Framework · PostgreSQL · Next.js 16 + 
 The authoritative Python version is **3.14**, declared in `backend/.python-version` and used by CI (`setup-uv`) and the Dockerfile. `pyproject.toml` keeps the minimum `requires-python = ">=3.13"`.
 ```
 cd backend
-cp .env.example .env        # then edit; .env is git-ignored and must never be committed
+Copy-Item .env.example .env   # PowerShell; then edit. .env is git-ignored and must never be committed
 uv sync
 uv run pytest
 ```
 Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at a production database.
+The `.env` values are placeholders: fill them with throwaway local values. Compose, CI and both
+`.env.example` files contain no usable credential.
 
 ### Which tests need PostgreSQL
 - Most tests are database-free and run anywhere.
@@ -154,9 +156,10 @@ another device). CI does not use compose, but its `docker` job builds both image
 login page and checks `Africa/Cairo` on every run.
 
 ## Security notes
-- **`pharmacy_dev` is strictly a local-development / throwaway-CI credential** (used in
-  `docker-compose.yml` and `.github/workflows/ci.yml` for disposable Postgres containers).
-  It must **never** be used in staging or production, and no real data may ever be placed behind it.
+- **No literal database or Django credential is committed.** Compose reads `POSTGRES_PASSWORD`,
+  `DJANGO_SECRET_KEY` and `DATABASE_URL` with `${VAR:?}` and no defaults; `.env.example` files hold
+  placeholders only; CI uses throwaway values for disposable containers. Never reuse any of them in
+  staging or production, and never place real data behind them.
 - **Compose publishes its ports on `127.0.0.1` only** (PostgreSQL 5432, API 8000, web 3000), so the dev database and
   the DEBUG API are not published on LAN/Wi-Fi interfaces. This does not isolate them from local
   processes and users on the host or from other containers on the compose network, and a local
