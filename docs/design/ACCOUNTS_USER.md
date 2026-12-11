@@ -224,22 +224,28 @@ User ──1───*── Membership ──*───1── Chain
 Constraints (planned):
 1. Unique `(user, chain, branch, role)` with `nulls_distinct=False` (PostgreSQL 15+; local target is 17). One
    user may therefore hold several roles in the same branch, for example `branch_manager` and `pharmacist`.
-2. `branch.chain_id == chain_id`. Django has no composite FK → enforced in the service layer + tests, and
-   optionally by a DB trigger / composite FK in SQL later.
-3. Branch scope per role (ADR-0014): `branch_manager` and `pharmacist` need a non-null `branch`;
-   `chain_admin`, `purchasing_manager` and `analyst` need a null `branch`.
-4. **MVP rule (Q3):** at most one *active* chain per user — service-level validation + test. Can be relaxed
-   later without a schema change.
-5. Nobody may create, change or deactivate their own memberships (ADR-0014).
-6. The last active `chain_admin` of a chain cannot be deactivated or demoted (ADR-0014).
+2. `branch.chain_id == chain_id`: enforced by a composite FK `(chain_id, branch_id)` → `branch(chain_id, id)`
+   (the branch table gets `UNIQUE(chain_id, id)`), not only in the service (ADR-0017 f).
+3. Branch scope per role (ADR-0014): a database `CHECK` requires a non-null `branch` for
+   `branch_manager`/`pharmacist` and a null `branch` for `chain_admin`/`purchasing_manager`/`analyst`
+   (ADR-0017 f).
+4. **MVP rule (Q3):** at most one *active* chain per user — service-level validation + test. A partial
+   unique index cannot express it without a trigger, so it stays a service rule; it can be relaxed later
+   without a schema change.
+5. Nobody may create, change or deactivate their own memberships (ADR-0014), service-level + test.
+6. The last active `chain_admin` of a chain cannot be deactivated or demoted (ADR-0014). The service locks
+   the chain row with `SELECT ... FOR UPDATE` and re-counts active `chain_admin` memberships whose user is
+   active; a concurrency test covers two simultaneous demotions (ADR-0017 f).
 7. Re-adding a role that exists as an inactive membership reactivates that row; it never creates a
    duplicate (ADR-0014).
 
 Authorization is evaluated per membership as a `(role, scope)` pair. An action on a branch is allowed
 only if a single active membership grants it on that branch (or chain-wide, for chain-level roles);
 permissions and scopes from different memberships are never combined (ADR-0014). Break-glass: the
-platform admin may replace the `chain_admin` of a chain only when no active `chain_admin` can act, and
-the action is audited with the platform admin as actor (ADR-0014).
+platform admin may replace the `chain_admin` of a chain only when no active `chain_admin` membership
+whose user is active exists; the command locks the chain row with `SELECT ... FOR UPDATE`, re-checks,
+and audits with the platform admin as actor. Two concurrent break-glass commands cannot both succeed
+(ADR-0014, ADR-0017 f).
 
 Users are deactivated, never deleted, so the audit trail keeps its actor references. An erasure request
 is served by anonymization: `email` and `full_name` are replaced with non-identifying values, the user
@@ -248,11 +254,17 @@ is nothing personal to erase there (ADR-0015). Audit rows are
 append-only: no endpoint, admin action or management command updates or deletes them, and the
 application database role has no `UPDATE` or `DELETE` privilege on the audit table (ADR-0014).
 
-## 5. Tenant resolution (planned, P4)
+## 5. Tenant resolution (decided, P4; ADR-0016 d)
 The tenant is derived **server-side** from the authenticated user's active `Membership`; never from request
-input. A user with no membership (e.g. a platform admin) resolves to *no tenant* and must receive **no**
-tenant data (deny by default, not "all"). Cross-tenant tests will cover: no membership, inactive membership,
-branch belonging to another chain, guessed object IDs.
+input. Each request runs in one `transaction.atomic()` opened by the tenant middleware. Inside it, the
+middleware sets `app.current_user` first, reads the active membership (the membership self-select policy
+allows this before a chain is known), and only then sets `app.current_chain` with
+`set_config(..., true)`. A user with no membership, an inactive membership, or more than one active chain
+resolves to *no tenant* and receives **no** tenant data (deny by default, not "all"). A platform admin
+(staff flag) never bypasses tenant resolution and gets no tenant data through the API; the audited platform
+commands use `DATABASE_ADMIN_URL` for chain bootstrap. Cross-tenant tests cover: no membership, inactive
+membership, branch belonging to another chain, guessed public codes (404), and a staff user without a
+membership.
 
 ## 6. Tests
 **DB-free (written, passing):** `USERNAME_FIELD`/`REQUIRED_FIELDS`; bigint PK; `AUTH_USER_MODEL`; the four
@@ -279,8 +291,11 @@ reviewed offline; it has since been applied and these tests executed in the disp
 - **Constraint ordering:** `0001_initial` now freezes this model's constraints; later changes need a new migration.
 - **Supabase `rls_auto_enable` function** exists in the target project. Its behaviour on new `public` tables
   is unknown and must be understood (read-only) before any `migrate` against Supabase.
-- **Django admin / `is_staff`** can expose cross-tenant data in P4+; restrict or disable for tenant models.
-- Membership rules 2–3 are application-enforced and bypassable by direct DB writes.
+- **Django admin / `is_staff`**: decided in ADR-0016 f — admin is mounted only when `DEBUG`, `User` and
+  `Group` are unregistered, only a read-only `Chain` is registered through the `admin` alias, and platform
+  writes are audited commands. A staff flag never bypasses tenant resolution.
+- Membership rules 2–3 now have database CHECKs and a composite FK (ADR-0017 f); the one-active-chain,
+  self-membership and last-admin rules remain service-level and are tested, including the last-admin race.
 - RFC 5321 treats the local part as case-sensitive; we deliberately do not (prevents duplicate accounts).
 - **Syntactically malformed emails (e.g. `user@@example.com`) can be stored** through direct `save()` and every
   bypass path; syntax is validated only by `create_user` and `full_clean()` / serializers (§3.2.2).
@@ -290,4 +305,4 @@ reviewed offline; it has since been applied and these tests executed in the disp
 - The `TRANSLATE` assumptions in §3.1.1 were verified only on PostgreSQL 17 in CI run 44167125574 (see the status note there); other versions and locale/collation configurations are unverified.
 
 ## 8. Not done / pending
-`accounts.0001_initial` verified on PostgreSQL 17 in disposable CI only (run 44167125574); NOT applied to or verified on a local PostgreSQL, Docker, Supabase or production · no `Membership`/`Chain`/`Branch` code · other PostgreSQL versions and locale/collation configurations not tested · ADRs: ADR-0001 to ADR-0004 (`docs/adr/`).
+`accounts.0001_initial` verified on PostgreSQL 17 in disposable CI only (run 44167125574); NOT applied to or verified on a local PostgreSQL, Docker, Supabase or production · no `Membership`/`Chain`/`Branch` code yet · other PostgreSQL versions and locale/collation configurations not tested · ADRs: ADR-0001 to ADR-0004, plus the P4 decisions in ADR-0016 (roles, tenant context, admin) and ADR-0017 (membership DB guards, public identifiers) (`docs/adr/`).

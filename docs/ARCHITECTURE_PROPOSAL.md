@@ -110,8 +110,8 @@ Rules: modules talk through service functions, not by reaching into each other's
 
 **[DECISION D1, accepted 2026-11-19, ADR-0008]: shared database, shared schema, `chain_id` on every tenant-owned row**, enforced in three layers:
 
-1. **Application layer (primary):** a tenant-aware base model and manager. Every query goes through `Model.objects` scoped by the current request's chain; unscoped access requires an explicit, greppable `unscoped()` call used only by admin/ops code. Tenant is set from the authenticated user in middleware, not from client input.
-2. **Database layer (defense in depth):** composite foreign keys including `chain_id` where practical (a branch row can't reference another chain's product), plus **PostgreSQL Row-Level Security** keyed on a per-request `SET app.current_chain` — **[DECISION D2, accepted 2026-11-19: added in P4, ADR-0008]**.
+1. **Application layer (primary):** a tenant-aware base model and manager. Every query goes through `Model.objects` scoped by the current request's chain; unscoped access requires an explicit, greppable `unscoped()` call used only by admin/ops code. Tenant is set from the authenticated user in middleware, not from client input. The middleware opens one request-wide `transaction.atomic()` and sets `app.current_user` **before** reading the membership, then `app.current_chain` with `set_config(..., true)`; no membership or no setting means zero rows. The public API resolves the P2 business codes inside the current chain; another chain's object is a 404 (ADR-0017 a).
+2. **Database layer (defense in depth):** composite foreign keys including `chain_id` where practical (a branch row can't reference another chain's product), plus **PostgreSQL Row-Level Security** keyed on the per-request `app.current_chain`, with `ENABLE` and `FORCE ROW LEVEL SECURITY`, `USING` and `WITH CHECK` on every tenant table — **[DECISION D2, accepted 2026-11-19: added in P4, ADR-0008; mechanism decided 2026-12-11 in ADR-0016 d]**. The runtime role is `pharmacy_app` (`NOSUPERUSER`, `NOBYPASSRLS`, owns nothing); `pharmacy_owner` owns the schema and is never the API role. `DATABASE_URL` and `DATABASE_ADMIN_URL` are separate (ADR-0016 c).
 3. **Test layer (mandatory):** automated tests create two chains, then assert that for every endpoint, user A never reads/writes chain B data (including by guessing IDs). These tests run in CI from P4 onward.
 
 Alternatives considered (not recommended for MVP): schema-per-tenant (migration/ops overhead) and database-per-tenant (cost, complexity). Revisit only if a customer demands physical isolation.
@@ -124,7 +124,7 @@ Alternatives considered (not recommended for MVP): schema-per-tenant (migration/
   **Interim policy (audit F3):** DRF uses `SessionAuthentication` only (Basic authentication is not enabled), the browsable API renders only when `DEBUG` is true, and the public health endpoint disables authentication. It is consistent with the accepted D3 (session cookie).
 - **Supabase:** used as **managed PostgreSQL only**, not as the auth provider, to keep one source of truth for users/roles and avoid duplicating RBAC between Supabase Auth/RLS and Django **[DECISION D4, accepted 2026-11-19, ADR-0008]**. (Using Supabase Auth + RLS as the primary mechanism is possible, but it moves authorization into SQL policies and splits logic across two systems.)
 - **RBAC:** `Membership(user, chain, branch?, role)`. DRF permission classes check role + scope on every view; object-level checks confirm the object's `chain_id` matches the user's.
-- Roles: the five tenant roles are decided (Q2, ADR-0007), and only the Pharmacist approves or rejects alternatives. The permission matrix is decided in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md) (2026-12-10), replacing the assumption of PROJECT_DISCOVERY.md §3. `Membership` is unique on `(user, chain, branch, role)` with `nulls_distinct=False`, so one user may hold several roles in the same branch; `branch_manager` and `pharmacist` need a non-null branch, while `chain_admin`, `purchasing_manager` and `analyst` need a null branch. Nobody may create, change or deactivate their own memberships, and the last active `chain_admin` of a chain cannot be deactivated or demoted. Users are deactivated, never deleted. Platform admin is a staff flag that never bypasses tenant resolution.
+- Roles: the five tenant roles are decided (Q2, ADR-0007), and only the Pharmacist approves or rejects alternatives. The permission matrix is decided in [ADR-0014](adr/0014-permission-matrix-and-membership-rules.md) (2026-12-10), replacing the assumption of PROJECT_DISCOVERY.md §3. `Membership` is unique on `(user, chain, branch, role)` with `nulls_distinct=False`, so one user may hold several roles in the same branch; `branch_manager` and `pharmacist` need a non-null branch, while `chain_admin`, `purchasing_manager` and `analyst` need a null branch. The role and branch scope are database CHECKs, and a composite FK rejects a branch from another chain (ADR-0017 f). Nobody may create, change or deactivate their own memberships, and the last active `chain_admin` of a chain cannot be deactivated or demoted; membership changes lock the chain row with `SELECT ... FOR UPDATE` (ADR-0017 f). Users are deactivated, never deleted. Platform admin is a staff flag that never bypasses tenant resolution; Django admin is mounted only when `DEBUG`, `User`/`Group` are unregistered, and platform writes are audited commands (ADR-0016 f).
 - Defaults: deny by default, password hashing via Django defaults, rate limiting on login, secrets from environment.
 
 ---
@@ -144,11 +144,13 @@ The test strategy of this section was approved by the owner on 2026-11-20 as par
 
 Current practice: database-free unit tests by default; PostgreSQL constraint tests gated by `RUN_DB_CONSTRAINT_TESTS` and run on a disposable PostgreSQL 17 service in CI, where a checker fails the run if any of them was skipped; for the P2 generator, golden SHA-256 values stored in the repository (`docs/design/P2_IMPLEMENTATION_PLAN.md`).
 
+P4 extends the checker to the RLS, grant, audit, membership-race, loader and provisioning tests (ADR-0016 c; each batch adds its executed tests in the same commit). The suite runs as `pharmacy_app` for tenant tests and as `pharmacy_owner` only for migrations, the loader and platform commands, so the role split is exercised, not simulated with `SET ROLE`.
+
 ---
 
 ## 10. Deployment (prototype)
 
-Docker Compose (local development only): `db` (PostgreSQL), `api` (Django) and `web` (Next.js); `web` proxies `/api/*` to `api` inside the compose network. CI does not use compose: it runs a disposable `postgres:17` service, and its `docker` job builds both images. Supabase swap = change the DB connection string (D4).
+Docker Compose (local development only): `db` (PostgreSQL), `api` (Django) and `web` (Next.js); `web` proxies `/api/*` to `api` inside the compose network. Compose reads `POSTGRES_PASSWORD`, `DJANGO_SECRET_KEY` and `DATABASE_URL` with `${VAR:?}` and no defaults (ADR-0016 b); `.env.example` holds placeholders only. The API uses `DATABASE_URL` (`pharmacy_app`); migrations, the loader and platform commands use `DATABASE_ADMIN_URL` (`pharmacy_owner`) (ADR-0016 c). CI does not use compose: it runs a disposable `postgres:17` service with throwaway values, provisions both roles, and its `docker` job builds both images and renders the compose file with the required variables. Supabase swap = change the connection strings (D4), after the production isolation decision that Q19 requires before go-live.
 
 ---
 
@@ -163,7 +165,7 @@ Docker Compose (local development only): `db` (PostgreSQL), `api` (Django) and `
 | D5 | Background jobs | Management command first; worker only if needed | ACCEPTED 2026-11-19 (ADR-0008) |
 | D6 | Snapshot storage | Stored snapshot (with `as_of`) plus ledger | ACCEPTED 2026-11-19 (ADR-0008) |
 
-D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0011.
+D1-D6 were accepted by the owner on 2026-11-19 and are recorded in ADR-0008 (an ADR is written only after the owner explicitly accepts a decision, see `docs/adr/README.md`). Accepted decisions so far: ADR-0001 to ADR-0017, including ADR-0016 (database environments, roles and tenant context) and ADR-0017 (P4 schema shape and deferrals).
 
 ---
 
