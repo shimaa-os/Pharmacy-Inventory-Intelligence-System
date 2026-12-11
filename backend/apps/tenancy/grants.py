@@ -17,6 +17,9 @@ APP_TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     "auth_group_permissions": ("SELECT",),
     "auth_permission": ("SELECT",),
     "django_content_type": ("SELECT",),
+    # ``runserver`` checks for unapplied migrations before serving; the API container uses it.
+    # The runtime role reads the recorder but never writes it (migrations run as the owner).
+    "django_migrations": ("SELECT",),
     "django_session": ("SELECT", "INSERT", "UPDATE", "DELETE"),
 }
 

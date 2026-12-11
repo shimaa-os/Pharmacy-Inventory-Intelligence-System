@@ -126,12 +126,13 @@ demo time — and verifies login, the branch and product lists, the stock view w
 and unknown badges, an empty search result and a retryable error state. Its precondition fails with
 the dataset path, profile and seed when the wrong fixture directory is used.
 
-Prerequisites (once per disposable database): migrate it, generate that exact fixture and create
-the development user. The test starts Django and Next.js itself; it never migrates, generates data
-or creates users.
+Prerequisites (once per disposable database): migrate it as the owner, grant the API role, generate
+that exact fixture and create the development user. The test starts Django and Next.js itself; it
+never migrates, generates data or creates users.
 ```
 cd backend
-uv run python manage.py migrate
+uv run python manage.py migrate --database=admin
+uv run python manage.py grant_app_privileges
 uv run python manage.py generate_synthetic_data --profile fixture --seed 20260401 --out ../synthetic_output/fixture
 $env:DEV_USER_PASSWORD = "<your-development-password>"
 uv run python manage.py create_dev_user
@@ -154,13 +155,14 @@ stay disabled until the API gets a dataset and a development user: generate the 
 in `docker-compose.yml`, then run the migrations and create the user:
 ```
 $env:DEV_USER_PASSWORD = "<your-development-password>"   # PowerShell; not stored in any file
-docker compose run --rm api uv run --frozen --no-dev python manage.py migrate
+docker compose run --rm api uv run --frozen --no-dev python manage.py migrate --database=admin
+docker compose run --rm api uv run --frozen --no-dev python manage.py grant_app_privileges
 docker compose run --rm -e DEV_USER_PASSWORD api uv run --frozen --no-dev python manage.py create_dev_user
+docker compose up -d api
 ```
-The stack does **not** run migrations automatically: until `migrate` is run, the database is empty
-and the app endpoints fail even though `/api/v1/health/` answers (it only checks that the database is
-reachable). Run migrations only against this disposable compose database, never automatically and
-never against a shared database.
+Migrations always run through the `admin` alias (`pharmacy_owner`); the API role never owns or
+migrates anything. The stack does **not** run migrations automatically: run them only against this
+disposable compose database, never against a shared database.
 
 `docker compose down` stops the stack and keeps the data; `docker compose down -v` also deletes the data volume.
 
