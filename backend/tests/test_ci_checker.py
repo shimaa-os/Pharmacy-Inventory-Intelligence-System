@@ -28,8 +28,15 @@ CLASSNAME = "tests.test_accounts_user"
 GATE_REASON = "Needs an ISOLATED PostgreSQL; set RUN_DB_CONSTRAINT_TESTS=1 (never use production)."
 
 
-def make_case(name, outcome="passed", message="", classname=CLASSNAME):
-    attrs = f"classname={quoteattr(classname)} name={quoteattr(name)}"
+def classname_for(function):
+    for phase in checker.PHASES.values():
+        if function in phase["required"]:
+            return f"tests.{phase['modules'][0]}"
+    return CLASSNAME
+
+
+def make_case(name, outcome="passed", message="", classname=None):
+    attrs = f"classname={quoteattr(classname or classname_for(name))} name={quoteattr(name)}"
     if outcome == "passed":
         return f"<testcase {attrs}/>"
     child = {
@@ -106,9 +113,25 @@ def test_fails_on_a_database_gated_test_that_is_not_named_test_db(tmp_path, caps
     assert "SKIPPED (database gate): test_some_future_gated_check" in capsys.readouterr().out
 
 
+def test_p4_rls_and_audit_tests_are_required_by_ci(tmp_path, capsys):
+    """A synthetic JUnit missing the P4 RLS and audit/grant tests fails, even if accounts pass."""
+    p4_rls = "test_app_role_is_not_table_owner_and_cannot_bypass_rls"
+    p4_audit = "test_app_grants_match_the_declared_allow_list"
+    assert p4_rls in checker.REQUIRED
+    assert p4_audit in checker.REQUIRED
+
+    cases = [c for c in all_required_passing() if p4_rls not in c and p4_audit not in c]
+    assert run(tmp_path, cases) == 1
+    output = capsys.readouterr().out
+    assert f"missing: {p4_rls}" in output
+    assert f"missing: {p4_audit}" in output
+
+
 def test_ignores_unrelated_skips_and_other_modules(tmp_path):
     cases = all_required_passing() + [
-        make_case("test_unrelated_skip", "skipped", "not on this platform"),
+        make_case(
+            "test_unrelated_skip", "skipped", "not on this platform", classname="tests.test_health"
+        ),
         make_case("test_other_module_gate", "skipped", GATE_REASON, classname="tests.test_health"),
     ]
     assert run(tmp_path, cases) == 0
