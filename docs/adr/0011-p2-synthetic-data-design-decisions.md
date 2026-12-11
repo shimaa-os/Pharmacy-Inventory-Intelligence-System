@@ -120,3 +120,7 @@ exceeding sales; injecting returns without a reporting record.
 - The Q12 clarification and the extension of ADR-0009 are recorded here; ADR-0007 and ADR-0009 keep
   their original text.
 - No code is changed by this ADR, and P2 has not started.
+- P4 follow-up (2026-12-11, cross-reference only): the P4 parts left open here are decided in
+  [ADR-0017](0017-p4-schema-shape-and-deferrals.md) - the permanent return columns and CHECK
+  (decision b), the assortment table (decision d) and the data-quality issue table (decision c). This
+  ADR's decisions are unchanged.

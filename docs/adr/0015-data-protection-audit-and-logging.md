@@ -97,3 +97,7 @@ only.
 - The legal review confirming the PDPC licensing position is a precondition for any real data in any
   environment.
 - Q16 part 1 is closed. Q16 parts 2 and 3 stay OPEN.
+- P4 follow-up (2026-12-11, cross-reference only): the type and validation of `AUDIT_RETENTION`, and
+  the anonymized-email collision rule, are concretized in
+  [ADR-0017](0017-p4-schema-shape-and-deferrals.md) decision h. The data-protection decisions above
+  are unchanged.

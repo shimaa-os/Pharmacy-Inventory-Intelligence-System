@@ -1,8 +1,9 @@
 # Architecture Decision Records
 
 An ADR is written **only for a decision the owner has explicitly accepted**. Provisional or open
-decisions (currently Q19, Q20 and parts of Q6, Q7, Q8 and Q16 — Q16 parts 2 and 3; Q21 is deferred to P9; Q22 was decided in ADR-0013) stay in
-`docs/OPEN_QUESTIONS.md` until the owner reviews them.
+decisions (currently parts of Q6, Q7, Q8 and Q16 — Q16 parts 2 and 3; Q21 is deferred to P9; Q22 was
+decided in ADR-0013; Q19 and Q20 were decided in ADR-0016) stay in `docs/OPEN_QUESTIONS.md` until the
+owner reviews them.
 
 Format of every ADR: **Status, Context, Decision, Alternatives, Consequences.**
 The Status section names the date and the source of the approval.
@@ -24,3 +25,5 @@ The Status section names the date and the source of the approval.
 | [0013](0013-p3-freshness-policy-and-data-source.md) | P3 freshness policy (Q22), fixture data source, evaluation time and development login | Accepted |
 | [0014](0014-permission-matrix-and-membership-rules.md) | Permission matrix and membership rules; FR-17 assigned to a dedicated `audit` app | Accepted |
 | [0015](0015-data-protection-audit-and-logging.md) | Data protection, audit content and logging (Q16 part 1) | Accepted |
+| [0016](0016-database-environments-roles-and-tenant-context.md) | Database environments, roles and tenant context (Q19, Q20) | Accepted |
+| [0017](0017-p4-schema-shape-and-deferrals.md) | P4 schema shape and deferrals | Accepted |

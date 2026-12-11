@@ -150,5 +150,12 @@ P4 acceptance tests:
   and full_name are replaced, the user is deactivated, and the user id and audit rows remain.
 - The Django admin risk stays open as a P4 implementation decision; this ADR names the risk and the
   acceptance test, not the mechanism.
-- Q16 part 1 is decided in [ADR-0015](0015-data-protection-audit-and-logging.md); Q19 and Q20 stay
-  OPEN and are not decided by this ADR.
+- Q16 part 1 is decided in [ADR-0015](0015-data-protection-audit-and-logging.md); Q19 and Q20 were
+  OPEN when this ADR was written and are now decided in
+  [ADR-0016](0016-database-environments-roles-and-tenant-context.md) (cross-reference only; this ADR's
+  decision text is unchanged).
+- P4 follow-up (2026-12-11, cross-reference only): the Django admin mechanism is decided in
+  [ADR-0016](0016-database-environments-roles-and-tenant-context.md) decision f, and the database-level
+  membership guards and the last-admin/break-glass race rules are decided in
+  [ADR-0017](0017-p4-schema-shape-and-deferrals.md) decision f. The permission matrix and the
+  application-level rules above are unchanged.
