@@ -175,7 +175,8 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
   action CHECK allow-list, `SELECT, INSERT` grants only, and the RLS `WITH CHECK` on actor and chain.
   `SELECT` is limited to an active `chain_admin` of the current chain.
 - RLS on `chain`, `branch`, `membership` and `audit_log`: `ENABLE` + `FORCE`, `USING` and `WITH
-  CHECK`, the `chain` bootstrap policy for `pharmacy_owner`, and the membership self-select policy.
+  CHECK`, the `chain` bootstrap policy for `pharmacy_owner`, and the membership self-select policy
+  (`FOR SELECT` only; its `USING` is never a `WITH CHECK`, so membership writes use the tenant policy).
 - Django admin: mounted only when `DEBUG`; `User` and `Group` unregistered; `Chain` only, read-only,
   queryset through the `admin` alias; no tenant model registered. Outside `DEBUG`, `/admin/` is 404.
 - Migrations apply from zero on PostgreSQL 17; the per-table grants command covers the new tables.
@@ -187,6 +188,8 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
 - `test_rls_returns_zero_rows_without_chain_setting`, `test_rls_hides_other_chain`.
 - `test_rls_insert_update_delete_with_check` for chain, branch, membership and audit (extended to the
   catalog/inventory tables in batch 3).
+- `test_membership_self_policy_is_select_only` (as `pharmacy_app`, a membership insert for
+  `app.current_user` into another chain is rejected; `pg_policies` shows `cmd = SELECT`).
 - `test_connection_reuse_does_not_leak_chain`; `test_set_local_outside_atomic_is_a_no_op`.
 - `test_app_role_is_not_table_owner_and_cannot_bypass_rls` (RLS flags on every table created so far).
 - `test_admin_registry_has_only_chain_no_user_group_no_tenant_models`,
@@ -212,9 +215,10 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
   permissions across memberships; DRF permission classes for the matrix; the full permission-map
   unit test covers every ADR-0014 cell, including P5/P6 actions as policy-only decisions.
 - Platform commands: `create_chain`, `bootstrap_chain_admin`, `break_glass`, `list_chains`; all use
-  the `admin` alias, require `--actor` (active staff), write exactly one audit row, and refuse
-  non-staff/inactive actors. Bootstrap refuses when an active `chain_admin` exists; break-glass
-  refuses when one exists and locks the chain otherwise.
+  the `admin` alias, require `--actor` (active staff), set `app.current_user` to that actor in their
+  transaction before writing, write exactly one audit row, and refuse non-staff/inactive actors.
+  Bootstrap refuses when an active `chain_admin` exists; break-glass refuses when one exists and locks
+  the chain otherwise.
 - Platform admin remains a staff flag only: no tenant data through `default`, no bypass of tenant
   resolution. The first-`chain_admin` bootstrap is a command, not a Django admin action.
 - P4 tests its own endpoints; P5/P6 add endpoint tests for replenishment/alternatives when those
@@ -229,7 +233,8 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
 - `test_last_chain_admin_cannot_be_deactivated_or_demoted` and `test_last_chain_admin_race`.
 - `test_break_glass_requires_no_active_chain_admin_and_is_audited` and `test_break_glass_race`.
 - `test_platform_admin_can_list_chains_through_the_admin_path`;
-  `test_platform_commands_require_an_active_staff_actor`;
+  `test_platform_commands_require_an_active_staff_actor` (also asserts the audit row's `actor_id`
+  equals `app.current_user`, which the command set to the actor);
   `test_bootstrap_chain_admin_refuses_when_one_exists`.
 - `test_deactivated_user_cannot_authenticate`.
 
@@ -308,9 +313,10 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
 
 **Deliverables**
 
-- `load_synthetic_data` management command only; uses `DATABASE_ADMIN_URL`; refuses `DEBUG=False`
-  without `--allow-non-debug`; not importable by API code (AST allow-list); sets
-  `app.current_chain` per chain.
+- `load_synthetic_data` management command only; uses `DATABASE_ADMIN_URL`; requires `--actor`
+  (active staff, same refusal rules); sets `app.current_user` to the actor in the load transaction
+  before the first audit row; refuses `DEBUG=False` without `--allow-non-debug`; not importable by API
+  code (AST allow-list); sets `app.current_chain` per chain.
 - Idempotent loader in P2 FK order: chains → branches → ingredients → products → product
   ingredients → suppliers → product suppliers → assortment → branch reporting days → transactions →
   snapshots → data-quality issues. **No users/memberships**: P2 does not emit them; the development
@@ -328,6 +334,8 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
   `test_seed_loader_refuses_non_debug_without_flag`; `test_loader_is_idempotent`;
   `test_loader_uses_the_admin_alias`.
 - `test_loader_rejects_cross_chain_references`; `test_loader_records_duplicate_transactions`.
+- `test_seed_loader_requires_an_active_staff_actor` (missing/non-staff/inactive refused before any
+  write; with a valid actor, `app.current_user` and the seed-load audit row's `actor_id` match).
 - `test_p2_issue_identity_round_trip` (all issue types, empty fields, dedupe with NULLs).
 - Same seed loaded twice ⇒ identical counts and no duplicates.
 - `EndingStock = OpeningStock + Receipts + RestockedUnits - SoldUnits` holds per pair after load.
@@ -401,6 +409,11 @@ first batch creates the schema/mechanism and the second completes the behavior.
 | 18 | `test_retention_settings_reject_invalid_values` | 6 |
 | 19 | `test_logs_contain_no_pii_on_validation_and_exception_paths` | 6 |
 | 20 | `test_freshness_status_is_written_only_by_the_service` | 3 (scan), 4 (API) |
+
+Two follow-up tests added on 2026-12-11 are assigned to the batch that introduces the behavior:
+`test_membership_self_policy_is_select_only` to batch 1, and
+`test_seed_loader_requires_an_active_staff_actor` to batch 5. They are not part of the original 20
+review tests.
 
 ## Acceptance criteria (roadmap §P4)
 

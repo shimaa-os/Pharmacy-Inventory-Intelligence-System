@@ -144,10 +144,11 @@ RLS rules, applied to every tenant-owned table:
 - `ENABLE ROW LEVEL SECURITY` **and** `FORCE ROW LEVEL SECURITY`;
 - `USING (chain_id = nullif(current_setting('app.current_chain', true), '')::uuid)` and the same
   expression as `WITH CHECK`; on `chain` the column is `id`;
-- `membership` additionally has a self-select policy
-  `USING (user_id = nullif(current_setting('app.current_user', true), '')::bigint)` so login and
-  membership resolution work before a chain exists; the tenant policy remains `chain_id =
-  app.current_chain` for administration;
+- `membership` additionally has a self-select policy that is **`FOR SELECT` only** (never
+  `FOR ALL`), `USING (user_id = nullif(current_setting('app.current_user', true), '')::bigint)`, so
+  login and membership resolution work before a chain exists. Because it is `FOR SELECT`, its `USING`
+  expression is never reused as a `WITH CHECK`; membership `INSERT`, `UPDATE` and `DELETE` are
+  governed only by the tenant policy `chain_id = app.current_chain` and the table privileges;
 - no setting means zero rows for `pharmacy_app` on every table. The single owner exception is the
   `chain` bootstrap policy (`SELECT`/`INSERT` for `pharmacy_owner`), which exists because the first
   chain and the platform-admin chain list precede any tenant context; `pharmacy_owner` has no such
@@ -161,6 +162,9 @@ RLS rules, applied to every tenant-owned table:
 - `test_rls_insert_update_delete_with_check` - for every tenant table: an insert with the wrong
   `chain_id` is rejected, an update/delete cannot see another chain's row, and a relationship
   traversal cannot cross chains.
+- `test_membership_self_policy_is_select_only` - as `pharmacy_app`, inserting a membership for
+  `app.current_user` into a chain other than `app.current_chain` is rejected, and `pg_policies` shows
+  the self policy with `cmd = 'SELECT'`.
 - `test_connection_reuse_does_not_leak_chain` - two requests on one `CONN_MAX_AGE` connection see
   their own chain only; a `set_config(..., false)`/`SET LOCAL` executed outside `atomic()` is shown
   to be a no-op (negative test).
@@ -205,7 +209,10 @@ work with the same code path in every environment.
 
 Platform operations (`create_chain`, `bootstrap_chain_admin`, `break_glass`, `list_chains`) run with
 `DATABASE_ADMIN_URL`, take `--actor <user id>`, and refuse unless the actor is an active staff user.
-Each writes exactly one audit row. `break_glass` is allowed only when no active `chain_admin`
+Every command executes `SELECT set_config('app.current_user', <actor id>, true)` inside its
+transaction before writing an audit row; the audit `WITH CHECK` compares `actor_id` to that setting,
+so a command without a valid actor cannot write its audit row. Each command writes exactly one audit
+row. `break_glass` is allowed only when no active `chain_admin`
 membership with an active user exists for the chain; it locks the chain row with
 `SELECT ... FOR UPDATE`, checks again, replaces the membership, and audits. The first-`chain_admin`
 bootstrap uses the same lock and refuses when an active `chain_admin` already exists. A staff flag
@@ -219,19 +226,24 @@ never widens tenant scope: a staff user with no membership gets no tenant rows t
   endpoint and on the admin Chain queryset when no context is set.
 - `test_platform_admin_can_list_chains_through_the_admin_path` (also listed in (d)).
 - `test_platform_commands_require_an_active_staff_actor` - a non-staff, inactive or missing actor is
-  refused and writes no audit row.
+  refused and writes no audit row; with a valid actor, the command sets `app.current_user` to that
+  actor and the written audit row's `actor_id` equals it.
 - `test_bootstrap_chain_admin_refuses_when_one_exists` and
   `test_break_glass_refuses_when_an_active_chain_admin_exists`.
 
 ### g. Seed loader: management command only, admin URL, P2 output only
-`load_synthetic_data` is a management command. It uses the `admin` alias, refuses to run when
-`DEBUG` is false unless `--allow-non-debug` is passed explicitly, and is not importable by API code
-(the existing AST allow-list is extended; only the management command imports it). It loads **only**
-P2 output, in this order: chains, branches, ingredients, products, product ingredients, suppliers,
-product suppliers, assortment, branch reporting days, transactions, snapshots, data-quality issues.
+`load_synthetic_data` is a management command. It uses the `admin` alias, takes `--actor <user id>`,
+refuses unless the actor is an active staff user (the same refusal rules as the platform commands),
+refuses to run when `DEBUG` is false unless `--allow-non-debug` is passed explicitly, and is not
+importable by API code (the existing AST allow-list is extended; only the management command imports
+it). It loads **only** P2 output, in this order: chains, branches, ingredients, products, product
+ingredients, suppliers, product suppliers, assortment, branch reporting days, transactions,
+snapshots, data-quality issues.
 It does not create users or memberships: the development user and memberships come from the
-development/bootstrap commands, not from P2. It sets `app.current_chain` per chain while loading and
-refuses a row whose branch, product or supplier belongs to another chain. It is idempotent on the P2
+development/bootstrap commands, not from P2. It executes
+`SELECT set_config('app.current_user', <actor id>, true)` in the load transaction before writing the
+first audit row, then sets `app.current_chain` per chain while loading, and refuses a row whose
+branch, product or supplier belongs to another chain. It is idempotent on the P2
 business keys (chain code, branch code, product SKU, `external_ref`, snapshot pair, issue identity)
 and reconciles counts with the P2 report. A duplicate P2 transaction is recorded as a
 `data_quality_issue` and does not violate the ledger's idempotency key.
@@ -244,6 +256,9 @@ and reconciles counts with the P2 report. A duplicate P2 transaction is recorded
   duplicates.
 - `test_loader_rejects_cross_chain_references` - a branch/product/supplier from another chain fails
   before insert.
+- `test_seed_loader_requires_an_active_staff_actor` - a missing, non-staff or inactive actor is
+  refused before any data is written; with a valid actor, `app.current_user` equals the actor and the
+  seed-load audit row's `actor_id` matches.
 - `test_loader_uses_the_admin_alias` - the loader connection is `pharmacy_owner`, not
   `pharmacy_app`.
 
