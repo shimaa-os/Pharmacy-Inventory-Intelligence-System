@@ -11,7 +11,8 @@
 > roles, tenant context, audit, admin, loader) and
 > [ADR-0017](../adr/0017-p4-schema-shape-and-deferrals.md) (identifiers, returns, issues,
 > assortment, deferrals, membership races, test split, ADR-0015 details). Both were accepted on
-> 2026-12-11; this plan revision is docs-only and starts no implementation.
+> 2026-12-11, and this plan was approved by the owner on 2026-12-11 (merge of PR #37). Implementation
+> starts with Batch 0.
 
 **Goal:** Replace the P3 file-backed read API with a real PostgreSQL schema, tenant isolation
 (application scoping + RLS), session auth and the five-role RBAC matrix, loaded from the P2 generator,
