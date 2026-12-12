@@ -123,25 +123,33 @@ tests.
 - Q19 guard: pytest-django's `test_` **prefix**, read from `DATABASES["default"]["TEST"]["NAME"]` (or
   the resolved connection name); refuse a non-`test_` name; allow `--reuse-db` only for that name;
   refuse a non-loopback host in development. `RUN_DB_CONSTRAINT_TESTS=1` stays explicit.
-- Q20: Compose uses `${POSTGRES_PASSWORD:?}`, `${DJANGO_SECRET_KEY:?}` and `${DATABASE_URL:?}` with
-  no defaults. Root and backend `.env.example` hold names/placeholders only. CI sets throwaway values
-  in the `backend`, `smoke` and `docker` jobs, including the variables `docker compose config
-  --quiet` needs. README uses PowerShell (`Copy-Item`) and documents the required values.
+- Q20: Compose uses `${POSTGRES_PASSWORD:?}`, `${DJANGO_SECRET_KEY:?}`, `${DATABASE_URL:?}` and
+  `${DATABASE_ADMIN_URL:?}` with no defaults. Root and backend `.env.example` hold names/placeholders
+  only. CI sets throwaway values in the `backend`, `smoke` and `docker` jobs, including the variables
+  `docker compose config --quiet` needs. README uses PowerShell (`Copy-Item`) and documents the
+  required values.
 - Versioned, idempotent provisioning: `pharmacy_owner` (`LOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`,
   `NOCREATEDB`, `NOCREATEROLE`, owns the schema) and `pharmacy_app` (same attributes, owns nothing,
   explicit per-table grants). Compose init and a CI step run the script; the app never does.
-- Test database bootstrap (approved 2026-12-11): `scripts/test_db.py` uses the bootstrap superuser to
-  create `test_<name>` owned by `pharmacy_owner`, migrates and grants through `admin`, and pytest
-  reuses it with `--reuse-db` and `TEST["MIGRATE"] = False`; both roles keep `NOCREATEDB`.
+- Runtime grant exception: `pharmacy_app` receives `SELECT` on `django_migrations` because
+  `runserver` reads the migration recorder before serving (Compose API and Playwright); it never
+  writes the table and never migrates.
+- Test database bootstrap (approved 2026-12-11): neither role has `CREATEDB`; `scripts/test_db.py`
+  uses the bootstrap superuser to create `test_<name>` owned by `pharmacy_owner`, migrates and grants
+  through `admin`, and pytest reuses it with `--reuse-db` and `TEST["MIGRATE"] = False`.
+  `backend/tests/conftest.py` overrides `django_db_setup` to point at the prepared database instead
+  of calling Django's `setup_databases`; `TEST["MIGRATE"] = False` alone is not enough. Both roles
+  keep `NOCREATEDB`, and only the bootstrap superuser creates the test database.
 - Two Django aliases: `default` = `DATABASE_URL`, `admin` = `DATABASE_ADMIN_URL`. `DISABLE_SERVER_
   SIDE_CURSORS=True` when a transaction pool is used. A static allow-list proves no API/runtime
   module uses `admin`.
 - Request transaction: `TenantContextMiddleware` wraps every request in
   `transaction.atomic(using="default")` and sets/clears a probe GUC. Full user/chain resolution is
   batch 1; the transaction and pool behavior are already tested here.
-- CI: `check_db_tests_executed.py` becomes phase-aware; batch 0 adds its tests to the required list,
-  and every later batch adds its executed tests in the same commit. The checker still fails a
-  missing, skipped or failed required test and never replaces pytest's own result.
+- CI: `check_db_tests_executed.py` is phase-aware; each completed batch adds its own executed database
+  test names to `PHASES` in the same commit, and the union is required. A missing, skipped or failed
+  required test fails the job, and any test in a required module skipped for the database-gate reason
+  fails even if it is not on the required list. The checker never replaces pytest's own result.
 
 **Acceptance tests**
 
@@ -153,6 +161,14 @@ tests.
 - `test_provisioning_is_idempotent`, `test_app_grants_match_the_declared_allow_list`.
 - `test_p4_rls_and_audit_tests_are_required_by_ci` (a synthetic JUnit with a missing P4 test fails).
 - `test_request_transaction_wraps_the_view` (a probe setting is visible in the view and gone after).
+
+**Status (2026-12-12):** Complete. Merged in PR #38 (merge commit `71f1973`). Deviations recorded
+during batch 0: the approved test-database bootstrap and `django_db_setup` override; `SELECT` on
+`django_migrations` for `pharmacy_app` because `runserver` reads it; the README's Docker/smoke
+migration commands use `--database=admin` plus `grant_app_privileges`; the P3 request tests are
+marked `django_db` because the new middleware opens a transaction on every request; and the CI
+checker checks the phase-required names plus the accounts `test_db_*` convention rather than every
+test in the newer modules.
 
 ## Batch 1 — Tenancy foundation, membership table, RLS, audit and admin lockdown
 

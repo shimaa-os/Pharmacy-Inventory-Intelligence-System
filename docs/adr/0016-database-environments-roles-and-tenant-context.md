@@ -49,7 +49,7 @@ of P4 batch 0, before any tenant table is created.
 | Environment | Database | Credentials |
 |---|---|---|
 | Development | local Docker Compose PostgreSQL 17, disposable volume | local `.env`, never committed; throwaway values |
-| Test | a disposable `test_<name>` database created and dropped by pytest-django on the local/CI server | the same local test credentials; never a development or production database |
+| Test | a disposable `test_<name>` database created by `backend/scripts/test_db.py` with the bootstrap superuser, owned by `pharmacy_owner`, migrated and granted through `admin`; pytest reuses it | the same local test credentials; never a development or production database |
 | CI | disposable `postgres:17` service container | throwaway values generated/set per job |
 | Production (future) | a separate managed PostgreSQL instance (Supabase planned), decided before go-live | platform secrets; never in the repository, never shared with development or CI |
 
@@ -59,7 +59,10 @@ default is `test_<NAME>`) and accepts only a name that **starts with** `test_`; 
 not the rule and must not be implemented. `--reuse-db` is allowed only when the resolved name still
 starts with `test_`; it never points the suite at a non-test database. A non-loopback host is refused
 in development when the guard is active. `RUN_DB_CONSTRAINT_TESTS=1` remains an explicit opt-in for
-the database-backed tests.
+the database-backed tests. The test database is created by `backend/scripts/test_db.py` with the
+bootstrap superuser, not by pytest-django: neither provisioned role has `CREATEDB`. pytest reuses the
+prepared database, and `backend/tests/conftest.py` overrides `django_db_setup` because
+`TEST["MIGRATE"] = False` alone is not enough; section (c) records the exact bootstrap.
 
 **Acceptance tests (batch 0):**
 - `test_q19_guard_refuses_a_non_test_database` - a database named `pharmacy` is refused; one named
@@ -71,9 +74,9 @@ the database-backed tests.
 
 ### b. Q20 - credentials come from fail-loudly environment variables
 `docker-compose.yml` uses `${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}`,
-`${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY is required}` and `${DATABASE_URL:?DATABASE_URL is required}`
-with **no defaults**. A missing variable stops Compose instead of silently starting with a known
-password. `.env.example` documents names and placeholder syntax only (empty values or `<...>`); it
+`${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY is required}`, `${DATABASE_URL:?DATABASE_URL is required}`
+and `${DATABASE_ADMIN_URL:?DATABASE_ADMIN_URL is required}` with **no defaults**. A missing
+variable stops Compose instead of silently starting with a known password. `.env.example` documents names and placeholder syntax only (empty values or `<...>`); it
 contains no usable literal. CI sets throwaway values for every job that starts PostgreSQL or renders
 Compose, including the `docker` job that runs `docker compose config --quiet`. The README documents
 the PowerShell setup (`Copy-Item`), the required variables, and that production secrets are platform
@@ -111,16 +114,20 @@ Django has two database aliases:
 A static allow-list test proves that no API/runtime module uses the `admin` alias. Per-table grants
 are applied by an idempotent `grant_app_privileges` command after migrations; a test compares
 `information_schema.role_table_grants` with the declared allow-list, so a new tenant table without a
-grant fails the suite. `ALTER DEFAULT PRIVILEGES` is not used to grant future tables silently.
+grant fails the suite. `ALTER DEFAULT PRIVILEGES` is not used to grant future tables silently. The
+app allow-list also includes `SELECT` on `django_migrations`: `runserver` reads the migration
+recorder before serving, and both the Compose API and the Playwright backend use `runserver`. The app
+never writes that table and never migrates; migrations remain owner-only.
 
-**Test database bootstrap (approved 2026-12-11).** Neither role has `CREATEDB`, while pytest-django
-creates and migrates its test database through the `default` alias. `backend/scripts/test_db.py`
-therefore uses the `DATABASE_BOOTSTRAP_URL` superuser (the Compose/CI `pharmacy` role; never the API)
-only to create `test_<name>` owned by `pharmacy_owner`. It then runs migrations and
-`grant_app_privileges` through the `admin` alias, and pytest runs with `--reuse-db` and
-`TEST["MIGRATE"] = False`; a session fixture points the connection at the prepared database instead
-of calling Django's `setup_databases`. The roles keep their exact `NOCREATEDB` attributes, and the
-bootstrap superuser never serves a request.
+**Test database bootstrap (approved 2026-12-11).** Neither role has `CREATEDB`.
+`backend/scripts/test_db.py` uses the `DATABASE_BOOTSTRAP_URL` superuser (the Compose/CI `pharmacy`
+role; never the API) only to create `test_<name>` owned by `pharmacy_owner`. It then runs migrations
+and `grant_app_privileges` through the `admin` alias; pytest runs with `--reuse-db` and
+`TEST["MIGRATE"] = False`, and `backend/tests/conftest.py` overrides `django_db_setup` to point the
+connection at the prepared database instead of calling Django's `setup_databases`.
+`TEST["MIGRATE"] = False` alone is not enough because pytest-django still invokes that setup path.
+The roles keep their exact `NOCREATEDB` attributes, and the bootstrap superuser never serves a
+request.
 
 **Acceptance tests (batch 0):**
 - `test_app_role_is_not_table_owner_and_cannot_bypass_rls` - asserts the connected role, that it owns
@@ -299,6 +306,10 @@ and reconciles counts with the P2 report. A duplicate P2 transaction is recorded
   view that bypasses it sees zero rows, which is the intended fail-closed behavior.
 - The `chain` bootstrap policy is the one documented owner exception; it is covered by a test and
   does not apply to `pharmacy_app`.
+- The CI checker is phase-aware: each completed batch adds its own executed database test names to
+  `PHASES` in the same commit, and the union is required. A missing, skipped or failed required test
+  fails the job. Any test in a required module skipped for the database-gate reason fails even if its
+  name is not on the required list.
 - Django admin is a development-only chain list; platform writes are audited commands, so they have
   the same path in every environment.
 - Q19 and Q20 are closed. Q16 parts 2 and 3 remain OPEN; ADR-0015's cross-border hosting risk remains
