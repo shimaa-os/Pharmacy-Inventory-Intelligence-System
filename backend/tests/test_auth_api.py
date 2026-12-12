@@ -159,11 +159,10 @@ def test_login_without_a_csrf_token_is_403_csrf_failed(user):
     assert response.json()["code"] == "csrf_failed"
 
 
+@override_settings(ROOT_URLCONF="tests.urls_csrf")
 def test_csrf_failure_outside_the_api_returns_djangos_html_page():
     """The custom CSRF_FAILURE_VIEW must not replace Django's page for non-API paths."""
-    response = APIClient(enforce_csrf_checks=True).post(
-        "/admin/login/", {"username": "admin", "password": "irrelevant-1"}
-    )
+    response = APIClient(enforce_csrf_checks=True).post("/html-form/", {"field": "value"})
     assert response.status_code == 403
     assert response["Content-Type"].startswith("text/html")
 

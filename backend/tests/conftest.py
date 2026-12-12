@@ -37,6 +37,16 @@ def django_db_setup(django_db_modify_db_settings, django_db_blocker):
             connection.close()
             connection.settings_dict["NAME"] = test["NAME"]
 
+        # The admin alias is a pytest-django MIRROR of "default"; without this it would keep
+        # pointing at the real database (the first test to use it as owner exposed this).
+        for alias, database in django_settings.DATABASES.items():
+            mirror = (database.get("TEST") or {}).get("MIRROR")
+            if not mirror:
+                continue
+            connection = connections[alias]
+            connection.close()
+            connection.settings_dict["NAME"] = connections[mirror].settings_dict["NAME"]
+
     yield
 
     for connection in connections.all():
