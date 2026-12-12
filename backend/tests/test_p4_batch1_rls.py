@@ -48,6 +48,23 @@ def test_rls_returns_zero_rows_without_chain_setting():
         assert AuditLog.objects.unscoped().count() == 0
 
 
+@pytest.mark.parametrize("table", TENANT_TABLES)
+def test_every_tenant_table_has_enable_and_force_rls(table):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT relrowsecurity, relforcerowsecurity
+            FROM pg_class
+            WHERE relnamespace = 'public'::regnamespace AND relname = %s
+            """,
+            [table],
+        )
+        enabled, forced = cursor.fetchone()
+
+    assert enabled is True, f"{table} does not ENABLE ROW LEVEL SECURITY"
+    assert forced is True, f"{table} does not FORCE ROW LEVEL SECURITY"
+
+
 def test_rls_hides_other_chain():
     first = create_chain(code="chain-visible")
     first_branch = create_branch(first, code="branch-visible")

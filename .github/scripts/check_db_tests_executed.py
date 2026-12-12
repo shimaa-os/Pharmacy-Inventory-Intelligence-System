@@ -68,6 +68,7 @@ PHASES = {
             "test_connection_reuse_does_not_leak_chain",
             "test_staff_without_membership_gets_no_tenant_data",
             "test_rls_returns_zero_rows_without_chain_setting",
+            "test_every_tenant_table_has_enable_and_force_rls",
             "test_rls_hides_other_chain",
             "test_rls_insert_update_delete_with_check",
             "test_membership_self_policy_is_select_only",
