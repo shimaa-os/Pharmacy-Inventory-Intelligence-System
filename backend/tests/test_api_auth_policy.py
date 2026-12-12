@@ -278,17 +278,22 @@ def test_health_ignores_basic_credentials(healthy_database, credential_checks):
 
 
 def test_health_ignores_an_unknown_session_cookie(healthy_database):
-    # SESSION_SAVE_EVERY_REQUEST is off and the health view never resolves the session, so this
-    # request neither loads nor saves a session: the test runs without database access.
+    # The cookie is well formed but unknown: the middleware resolves it to an anonymous user and
+    # the public health route still answers 200.
     client = APIClient()
     client.cookies["sessionid"] = "a" * 32  # well-formed key (would be looked up in the DB)
     assert client.get(reverse("health")).status_code == 200
 
 
-def test_health_never_resolves_a_logged_in_session(
+def test_health_is_public_with_a_logged_in_session(
     api_urls, healthy_database, session_user, monkeypatch
 ):
-    """A valid session cookie must not trigger a user lookup on the public health route."""
+    """The tenant middleware resolves the session once (ADR-0016 d); health stays public.
+
+    Before batch 1 the health route never touched the session. The middleware now reads
+    ``request.user`` on every request to set ``app.current_user``, so a valid cookie costs
+    exactly one lookup and the endpoint still answers 200.
+    """
     lookups = []
 
     def counting_get_user(self, pk):
@@ -299,10 +304,10 @@ def test_health_never_resolves_a_logged_in_session(
     client = APIClient()
     client.force_login(session_user)
     assert client.get(reverse("health")).status_code == 200
-    assert lookups == []
-    # control: the same cookie DOES resolve the user on a protected endpoint
+    assert lookups == [1]
+    # control: the same cookie resolves the user again on a protected endpoint
     assert client.get("/protected/").status_code == 200
-    assert len(lookups) == 1
+    assert lookups == [1, 1]
 
 
 def test_health_rejects_unsafe_methods(healthy_database):
