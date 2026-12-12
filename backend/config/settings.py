@@ -49,6 +49,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.tenancy.middleware.TenantContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -74,11 +75,32 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # PostgreSQL only (local Docker now; Supabase later = change DATABASE_URL).
 DB_CONNECT_TIMEOUT = env.int("DB_CONNECT_TIMEOUT")
-DATABASES = {"default": env.db("DATABASE_URL")}
+# Two aliases (ADR-0016 c): the API uses the app role; migrations, the seed loader and platform
+# commands use the owner role. Both are required and have no default.
+DATABASES = {
+    "default": env.db("DATABASE_URL"),
+    "admin": env.db("DATABASE_ADMIN_URL"),
+}
 # Bound every connection attempt so an unreachable host fails in seconds, not minutes.
 # ``setdefault`` keeps a ``?connect_timeout=`` given in DATABASE_URL, so one environment can
 # tighten or relax the limit without a code change.
-DATABASES["default"].setdefault("OPTIONS", {}).setdefault("connect_timeout", DB_CONNECT_TIMEOUT)
+DATABASE_DISABLE_SERVER_SIDE_CURSORS = env.bool(
+    "DATABASE_DISABLE_SERVER_SIDE_CURSORS", default=False
+)
+for _alias in DATABASES:
+    DATABASES[_alias].setdefault("OPTIONS", {}).setdefault("connect_timeout", DB_CONNECT_TIMEOUT)
+    DATABASES[_alias]["DISABLE_SERVER_SIDE_CURSORS"] = DATABASE_DISABLE_SERVER_SIDE_CURSORS
+
+# The disposable test database is created and migrated by scripts/test_db.py: pytest-django would
+# otherwise need CREATEDB, which neither provisioned role has. The guard reads TEST["NAME"].
+TEST_DATABASE_NAME = env.str("TEST_DATABASE_NAME", default=f"test_{DATABASES['default']['NAME']}")
+DATABASES["default"].setdefault("TEST", {})["NAME"] = TEST_DATABASE_NAME
+# scripts/test_db.py migrates the disposable database as the owner. pytest only reuses it, so the
+# app role never needs CREATEDB and migrations never run as the runtime role.
+DATABASES["default"]["TEST"]["MIGRATE"] = False
+# Tests never connect through the admin alias; mirroring it onto default avoids pytest-django
+# trying to create a second test database as the owner role (NOCREATEDB).
+DATABASES["admin"]["TEST"] = {"MIRROR": "default"}
 
 # Custom user model: must be set before the first migrate (see docs/design/ACCOUNTS_USER.md).
 AUTH_USER_MODEL = "accounts.User"

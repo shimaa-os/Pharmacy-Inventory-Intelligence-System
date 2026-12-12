@@ -11,7 +11,8 @@
 > roles, tenant context, audit, admin, loader) and
 > [ADR-0017](../adr/0017-p4-schema-shape-and-deferrals.md) (identifiers, returns, issues,
 > assortment, deferrals, membership races, test split, ADR-0015 details). Both were accepted on
-> 2026-12-11; this plan revision is docs-only and starts no implementation.
+> 2026-12-11, and this plan was approved by the owner on 2026-12-11 (merge of PR #37). Implementation
+> starts with Batch 0.
 
 **Goal:** Replace the P3 file-backed read API with a real PostgreSQL schema, tenant isolation
 (application scoping + RLS), session auth and the five-role RBAC matrix, loaded from the P2 generator,
@@ -111,8 +112,9 @@ data import; pricing; any UI redesign. The P5–P7 tables are deferred to their 
 
 **Files:** `docs/adr/0016-...`, `docs/adr/0017-...`, `docs/adr/README.md`; `docker-compose.yml`,
 root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend/scripts/`
-(provisioning and grants); `backend/apps/tenancy/middleware.py` (transaction wrapper);
-`.github/workflows/ci.yml`, `.github/scripts/check_db_tests_executed.py`; tests.
+(provisioning, grants and the test-database bootstrap); `backend/apps/tenancy/middleware.py`
+(transaction wrapper); `.github/workflows/ci.yml`, `.github/scripts/check_db_tests_executed.py`;
+tests.
 
 **Deliverables**
 
@@ -128,6 +130,9 @@ root/backend `.env.example`, `README.md`; `backend/config/settings.py`; `backend
 - Versioned, idempotent provisioning: `pharmacy_owner` (`LOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`,
   `NOCREATEDB`, `NOCREATEROLE`, owns the schema) and `pharmacy_app` (same attributes, owns nothing,
   explicit per-table grants). Compose init and a CI step run the script; the app never does.
+- Test database bootstrap (approved 2026-12-11): `scripts/test_db.py` uses the bootstrap superuser to
+  create `test_<name>` owned by `pharmacy_owner`, migrates and grants through `admin`, and pytest
+  reuses it with `--reuse-db` and `TEST["MIGRATE"] = False`; both roles keep `NOCREATEDB`.
 - Two Django aliases: `default` = `DATABASE_URL`, `admin` = `DATABASE_ADMIN_URL`. `DISABLE_SERVER_
   SIDE_CURSORS=True` when a transaction pool is used. A static allow-list proves no API/runtime
   module uses `admin`.

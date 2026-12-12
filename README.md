@@ -15,22 +15,48 @@ Python 3.14 · Django 5.2 + Django REST Framework · PostgreSQL · Next.js 16 + 
 The authoritative Python version is **3.14**, declared in `backend/.python-version` and used by CI (`setup-uv`) and the Dockerfile. `pyproject.toml` keeps the minimum `requires-python = ">=3.13"`.
 ```
 cd backend
-cp .env.example .env        # then edit; .env is git-ignored and must never be committed
+Copy-Item .env.example .env   # PowerShell; then edit. .env is git-ignored and must never be committed
 uv sync
+uv run python scripts/provision_roles.py   # idempotent; needs the bootstrap superuser
+uv run python scripts/test_db.py           # creates and migrates the disposable test_ database
 uv run pytest
 ```
 Tests need a **dedicated local/test PostgreSQL**. Never point `DATABASE_URL` at a production database.
+The `.env` values are placeholders: fill them with throwaway local values. Compose, CI and both
+`.env.example` files contain no usable credential.
+
+### Database roles and the disposable test database
+P4 uses two least-privilege login roles (ADR-0016 c): `pharmacy_owner` runs migrations, the seed
+loader and audited platform commands; `pharmacy_app` is the only role the API uses. Neither has
+`CREATEDB`, `CREATEROLE`, superuser or `BYPASSRLS`. The `pharmacy` bootstrap superuser creates the
+roles and the disposable `test_<name>` database; it never serves a request.
+
+`backend/.env` must contain:
+- `DJANGO_SECRET_KEY` — a throwaway local value.
+- `DATABASE_URL` — the `pharmacy_app` URL (API).
+- `DATABASE_ADMIN_URL` — the `pharmacy_owner` URL (migrations, loader, platform commands).
+- `DATABASE_BOOTSTRAP_URL` — the `pharmacy` superuser URL (role/test-database bootstrap only).
+- optionally `TEST_DATABASE_NAME` (default `test_<DATABASE_URL database>`).
+
+Start PostgreSQL with `docker compose up -d db` from the repository root (Compose reads the root
+`.env`); the Compose `provision` service also runs the role script once. `scripts/test_db.py` creates
+the test database owned by `pharmacy_owner`, migrates it through the `admin` alias and applies the
+app grants. pytest then reuses it (`addopts` includes `--reuse-db`; `TEST["MIGRATE"]` is false).
+Re-run `scripts/test_db.py` after adding migrations.
 
 ### Which tests need PostgreSQL
 - Most tests are database-free and run anywhere.
 - `tests/test_health.py::test_health_ok_and_public` needs a reachable PostgreSQL (it calls `/api/v1/health/`).
 - The `test_db_*` tests in `tests/test_accounts_user.py` check the database-level email rules (constraints,
   unique index) on a real PostgreSQL. They are **skipped unless `RUN_DB_CONSTRAINT_TESTS=1`**, so a plain run
-  never touches a database by accident. Set the variable only when `DATABASE_URL` points to a disposable
-  database: pytest-django creates and drops a `test_` database next to it.
-- CI sets the variable against a throwaway PostgreSQL service, then runs
+  never touches a database by accident. Set the variable only when the URLs point to a disposable
+  database prepared by `scripts/test_db.py`; pytest reuses the `test_` database and never creates or
+  migrates it as the app role.
+- CI sets the variable against a throwaway PostgreSQL service, runs `scripts/test_db.py`, then runs
   `.github/scripts/check_db_tests_executed.py` on the JUnit report. That script fails the job if a required
-  `test_db_*` test is missing, skipped or failed, so a skipped database test cannot make CI pass silently.
+  P4 or `test_db_*` test is missing, skipped or failed, so a skipped database test cannot make CI pass silently.
+- The Q19 guard refuses a test database that does not start with `test_`, refuses `--reuse-db` for such a
+  name, and in development refuses a non-loopback host.
 
 ### Synthetic data generator (development tooling only)
 `backend/apps/datagen/generator/` generates fully synthetic data (no real patient, pharmacy, supplier or drug
@@ -100,12 +126,13 @@ demo time — and verifies login, the branch and product lists, the stock view w
 and unknown badges, an empty search result and a retryable error state. Its precondition fails with
 the dataset path, profile and seed when the wrong fixture directory is used.
 
-Prerequisites (once per disposable database): migrate it, generate that exact fixture and create
-the development user. The test starts Django and Next.js itself; it never migrates, generates data
-or creates users.
+Prerequisites (once per disposable database): migrate it as the owner, grant the API role, generate
+that exact fixture and create the development user. The test starts Django and Next.js itself; it
+never migrates, generates data or creates users.
 ```
 cd backend
-uv run python manage.py migrate
+uv run python manage.py migrate --database=admin
+uv run python manage.py grant_app_privileges
 uv run python manage.py generate_synthetic_data --profile fixture --seed 20260401 --out ../synthetic_output/fixture
 $env:DEV_USER_PASSWORD = "<your-development-password>"
 uv run python manage.py create_dev_user
@@ -128,13 +155,14 @@ stay disabled until the API gets a dataset and a development user: generate the 
 in `docker-compose.yml`, then run the migrations and create the user:
 ```
 $env:DEV_USER_PASSWORD = "<your-development-password>"   # PowerShell; not stored in any file
-docker compose run --rm api uv run --frozen --no-dev python manage.py migrate
+docker compose run --rm api uv run --frozen --no-dev python manage.py migrate --database=admin
+docker compose run --rm api uv run --frozen --no-dev python manage.py grant_app_privileges
 docker compose run --rm -e DEV_USER_PASSWORD api uv run --frozen --no-dev python manage.py create_dev_user
+docker compose up -d api
 ```
-The stack does **not** run migrations automatically: until `migrate` is run, the database is empty
-and the app endpoints fail even though `/api/v1/health/` answers (it only checks that the database is
-reachable). Run migrations only against this disposable compose database, never automatically and
-never against a shared database.
+Migrations always run through the `admin` alias (`pharmacy_owner`); the API role never owns or
+migrates anything. The stack does **not** run migrations automatically: run them only against this
+disposable compose database, never against a shared database.
 
 `docker compose down` stops the stack and keeps the data; `docker compose down -v` also deletes the data volume.
 
@@ -154,9 +182,10 @@ another device). CI does not use compose, but its `docker` job builds both image
 login page and checks `Africa/Cairo` on every run.
 
 ## Security notes
-- **`pharmacy_dev` is strictly a local-development / throwaway-CI credential** (used in
-  `docker-compose.yml` and `.github/workflows/ci.yml` for disposable Postgres containers).
-  It must **never** be used in staging or production, and no real data may ever be placed behind it.
+- **No literal database or Django credential is committed.** Compose reads `POSTGRES_PASSWORD`,
+  `DJANGO_SECRET_KEY` and `DATABASE_URL` with `${VAR:?}` and no defaults; `.env.example` files hold
+  placeholders only; CI uses throwaway values for disposable containers. Never reuse any of them in
+  staging or production, and never place real data behind them.
 - **Compose publishes its ports on `127.0.0.1` only** (PostgreSQL 5432, API 8000, web 3000), so the dev database and
   the DEBUG API are not published on LAN/Wi-Fi interfaces. This does not isolate them from local
   processes and users on the host or from other containers on the compose network, and a local

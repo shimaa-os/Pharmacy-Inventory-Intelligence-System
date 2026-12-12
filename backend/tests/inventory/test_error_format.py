@@ -10,6 +10,8 @@ from config.api_errors import MESSAGES, ApiError, error_body, exception_handler
 
 from .helpers import make_runtime, standard_snapshots, write_dataset
 
+pytestmark = pytest.mark.django_db
+
 SECRET = "/very/secret/path/on/the/server.csv"
 
 
