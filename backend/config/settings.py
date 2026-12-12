@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     # Domain modules (empty skeletons in P1-A)
     "apps.tenancy",
     "apps.accounts",
+    "apps.audit",
     "apps.catalog",
     "apps.inventory",
     "apps.forecasting",
