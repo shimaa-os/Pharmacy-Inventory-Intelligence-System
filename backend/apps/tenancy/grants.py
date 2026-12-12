@@ -3,8 +3,10 @@
 The grant command applies exactly this map and revokes everything else. A new table that the API
 needs must be added here in the same batch that creates it, or the grant test fails.
 
-``audit_log`` is not created yet (batch 1); when it is, it gets ``SELECT, INSERT`` only.
-Tenant-owned tables are listed in ``TENANT_TABLES`` so the role/RLS test covers each new one.
+``audit_log`` is append-only: ``SELECT, INSERT`` only. ``chain`` gets ``INSERT`` for the constrained
+bootstrap path (the RLS policy still requires ``id = app.current_chain``); the platform commands use
+the owner role. Tenant-owned tables are listed in ``TENANT_TABLES`` so the role/RLS test covers
+each.
 """
 
 APP_TABLE_GRANTS: dict[str, tuple[str, ...]] = {
@@ -21,8 +23,14 @@ APP_TABLE_GRANTS: dict[str, tuple[str, ...]] = {
     # The runtime role reads the recorder but never writes it (migrations run as the owner).
     "django_migrations": ("SELECT",),
     "django_session": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    # --- P4 Batch 1 tenant tables -------------------------------------------------------------
+    # A chain insert is only possible when the transaction-local setting equals the new id.
+    "chain": ("SELECT", "INSERT"),
+    "branch": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    "membership": ("SELECT", "INSERT", "UPDATE", "DELETE"),
+    "audit_log": ("SELECT", "INSERT"),
 }
 
-# Batch 1 appends chain, branch, membership and audit_log; batch 3 appends the catalog/inventory
-# tables. Keeping the list here lets the role test assert ENABLE + FORCE RLS for every entry.
-TENANT_TABLES: tuple[str, ...] = ()
+# Batch 3 appends the catalog/inventory tables. Keeping the list here lets the role test assert
+# ENABLE + FORCE RLS for every entry.
+TENANT_TABLES: tuple[str, ...] = ("chain", "branch", "membership", "audit_log")

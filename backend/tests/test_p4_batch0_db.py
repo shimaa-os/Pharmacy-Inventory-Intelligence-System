@@ -30,6 +30,8 @@ requires_bootstrap = pytest.mark.skipif(
 ADMIN_ALIAS_PATTERNS = (
     'connections["admin"]',
     "connections['admin']",
+    'using("admin")',
+    "using('admin')",
     'using="admin"',
     "using='admin'",
     "DATABASE_ADMIN_URL",
@@ -43,6 +45,9 @@ def _runtime_files():
             if "migrations" in parts or "management" in parts:
                 continue
             if path == BACKEND_DIR / "config" / "settings.py":
+                continue
+            # The DEBUG-only admin is the one allowed runtime consumer (ADR-0016 f).
+            if path.name == "admin.py":
                 continue
             yield path
 

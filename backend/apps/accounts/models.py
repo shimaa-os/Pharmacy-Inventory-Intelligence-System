@@ -9,6 +9,7 @@ domains must be entered explicitly as IDNA/Punycode (``xn--...``); nothing is co
 
 import unicodedata
 
+from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.core.exceptions import ValidationError
@@ -17,7 +18,18 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
 
+from apps.tenancy.models import TenantOwnedModel
+
 EMAIL_MAX_LENGTH = 254
+MEMBERSHIP_ROLES = (
+    "chain_admin",
+    "purchasing_manager",
+    "branch_manager",
+    "pharmacist",
+    "analyst",
+)
+BRANCH_SCOPED_ROLES = ("branch_manager", "pharmacist")
+CHAIN_SCOPED_ROLES = ("chain_admin", "purchasing_manager", "analyst")
 
 # The 94 printable ASCII characters '!'..'~' (no space, no control characters).
 # Single source of truth for BOTH the Python validation and the database CHECK constraint.
@@ -192,3 +204,50 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.email
+
+
+class Membership(TenantOwnedModel):
+    """A user's role in one chain (ADR-0014, ADR-0017 f).
+
+    The database constraints are the last line of defense: one row per user/chain/branch/role, the
+    role allow-list, and the role/scope rule (chain-wide roles have no branch; branch roles do).
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="memberships",
+    )
+    branch = models.ForeignKey(
+        "tenancy.Branch",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="memberships",
+    )
+    role = models.CharField(max_length=32)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "membership"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "chain", "branch", "role"],
+                name="membership_user_chain_branch_role_unique",
+                nulls_distinct=False,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(role__in=MEMBERSHIP_ROLES),
+                name="membership_role_allowed",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(role__in=BRANCH_SCOPED_ROLES, branch__isnull=False)
+                    | models.Q(role__in=CHAIN_SCOPED_ROLES, branch__isnull=True)
+                ),
+                name="membership_role_branch_scope",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.chain_id}:{self.role}"

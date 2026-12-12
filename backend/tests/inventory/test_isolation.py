@@ -90,7 +90,8 @@ def test_no_product_or_inventory_model_and_no_migration_is_added():
     assert [n for n in ast.walk(models) if isinstance(n, ast.ClassDef)] == []
     migrations = sorted(p.name for p in (INVENTORY_DIR / "migrations").glob("*.py"))
     assert migrations == ["__init__.py"]
-    for app in ("catalog", "tenancy", "forecasting"):
+    # Tenancy now owns the batch 1 tables (ADR-0016), so only the still-deferred apps must be empty.
+    for app in ("catalog", "forecasting"):
         assert sorted(p.name for p in (BACKEND_DIR / "apps" / app / "migrations").glob("*.py")) == [
             "__init__.py"
         ]

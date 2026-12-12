@@ -8,7 +8,7 @@ The required list is **phase-aware**: every completed batch appends its executed
 ``PHASES``. ``required_tests()`` requires the union of all completed phases, so a later batch cannot
 silently drop an earlier batch's evidence. A rename or deletion must update the phase entry.
 
-Scope: testcases in the required test modules (accounts plus the P4 Batch 0 modules). Executed
+Scope: testcases in the required test modules (accounts plus the P4 batch modules). Executed
 evidence is checked for the required functions and the accounts ``test_db_*`` convention; any test
 in those modules skipped for the database-gate reason is always an error. It never inspects
 unrelated tests, and it does not replace pytest's own pass/fail result (this step only runs after
@@ -53,12 +53,41 @@ PHASES = {
             "test_set_local_outside_atomic_is_a_noop",
         },
     },
+    "p4-batch-1": {
+        "modules": (
+            "test_p4_batch1_models",
+            "test_p4_batch1_middleware",
+            "test_p4_batch1_rls",
+            "test_p4_batch1_audit",
+            "test_p4_batch1_admin",
+            "test_p4_batch1_static",
+        ),
+        "required": {
+            "test_tenant_models_declare_uuid_primary_keys",
+            "test_membership_resolution_before_chain_context",
+            "test_connection_reuse_does_not_leak_chain",
+            "test_staff_without_membership_gets_no_tenant_data",
+            "test_rls_returns_zero_rows_without_chain_setting",
+            "test_every_tenant_table_has_enable_and_force_rls",
+            "test_rls_hides_other_chain",
+            "test_rls_insert_update_delete_with_check",
+            "test_membership_self_policy_is_select_only",
+            "test_audit_insert_is_least_privilege",
+            "test_audit_select_is_limited_to_chain_admin",
+            "test_audit_unknown_action_rejected",
+            "test_admin_registry_has_only_chain_no_user_group_no_tenant_models",
+            "test_admin_is_not_mounted_outside_debug",
+            "test_platform_admin_can_list_chains_through_the_admin_path",
+            "test_unscoped_calls_are_allow_listed",
+        },
+    },
 }
 
-# Parametrized tests must run exactly this many cases. Keep in sync with BAD_STORED_VALUES in
-# tests/test_accounts_user.py: fewer means parameters were deselected, more means duplicates.
+# Parametrized tests must run exactly this many cases. Keep in sync with the parametrization:
+# fewer means parameters were deselected, more means duplicates.
 EXPECTED_CASES = {
     "test_db_rejects_bad_values_on_every_bypass_write_path": 10,
+    "test_rls_insert_update_delete_with_check": 4,
 }
 
 
