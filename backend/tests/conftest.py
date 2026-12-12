@@ -1,9 +1,9 @@
 """Fail before pytest-django can open a database when the test database is not disposable.
 
 The test database is created and migrated once by ``scripts/test_db.py`` as the owner. pytest must
-never run Django's ``setup_databases``/``migrate`` path: the app role has no ``CREATEDB`` and no
-privilege on ``django_migrations``. The session fixture below only points the connection at the
-prepared database, which is why ``--reuse-db`` and ``TEST["MIGRATE"] = False`` are part of the
+never run Django's ``setup_databases``/``migrate`` path: the app role has no ``CREATEDB`` and only
+read-only ``SELECT`` on ``django_migrations``. The session fixture below only points the connection at
+the prepared database, which is why ``--reuse-db`` and ``TEST["MIGRATE"] = False`` are part of the
 approved bootstrap.
 """
 
